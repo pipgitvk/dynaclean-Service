@@ -32,10 +32,7 @@ export async function GET() {
       [username],
     );
     if (repRows.length > 0 && !isRepListUserActive(repRows[0])) {
-      return NextResponse.json(
-        { error: "Your account is inactive. Please contact admin." },
-        { status: 403 },
-      );
+      return NextResponse.json({ error: "User not found" }, { status: 401 });
     }
 
     // ✅ Query user from both tables

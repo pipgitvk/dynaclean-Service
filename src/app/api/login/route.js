@@ -32,6 +32,11 @@ export async function POST(request) {
     }
 
     const user = rows[0];
+
+    if (!isRepListUserActive(user)) {
+      return NextResponse.json({ error: "User not found" }, { status: 401 });
+    }
+
     const dbPassword = user.password?.trim() || "";
     const inputPassword = password.trim();
 
@@ -39,13 +44,6 @@ export async function POST(request) {
       return NextResponse.json(
         { error: "Incorrect password" },
         { status: 401 }
-      );
-    }
-
-    if (!isRepListUserActive(user)) {
-      return NextResponse.json(
-        { error: "Your account is inactive. Please contact admin." },
-        { status: 403 },
       );
     }
 
