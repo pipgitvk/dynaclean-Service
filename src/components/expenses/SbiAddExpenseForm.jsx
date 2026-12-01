@@ -18,9 +18,7 @@ import {
 import { INDIAN_STATES } from "@/lib/indianStates";
 
 const SBI_TRAVEL_MODE_OPTIONS = [
-  { value: "Train booked by company", label: "Train booked by company" },
   { value: "Train booked by self", label: "Train booked by self" },
-  { value: "By bus-company", label: "By bus-company" },
   { value: "By bus-self", label: "By bus-self" },
   { value: "Auto, rickshaw, cab", label: "Auto, rickshaw, cab" },
   { value: "Bike", label: "Bike" },
