@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { jwtVerify } from "jose";
 import { getDbConnection } from "@/lib/db";
+import { isRepListUserActive } from "@/lib/repListUserActive";
 
 const JWT_SECRET = process.env.JWT_SECRET || "your-secret";
 
@@ -24,8 +25,18 @@ export async function GET() {
 
     const username = payload.username;
 
-    // ✅ Create MySQL connection
-    const conn = await getDbConnection();
+  const conn = await getDbConnection();
+
+    const [repRows] = await conn.execute(
+      `SELECT username, status FROM rep_list WHERE LOWER(username) = LOWER(?) LIMIT 1`,
+      [username],
+    );
+    if (repRows.length > 0 && !isRepListUserActive(repRows[0])) {
+      return NextResponse.json(
+        { error: "Your account is inactive. Please contact admin." },
+        { status: 403 },
+      );
+    }
 
     // ✅ Query user from both tables
     const [rows] = await conn.execute(

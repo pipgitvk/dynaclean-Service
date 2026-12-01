@@ -4,6 +4,7 @@
 import { NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 import { getDbConnection } from "@/lib/db";
+import { isRepListUserActive } from "@/lib/repListUserActive";
 
 const JWT_SECRET = process.env.JWT_SECRET || "your-secret";
 
@@ -38,6 +39,13 @@ export async function POST(request) {
       return NextResponse.json(
         { error: "Incorrect password" },
         { status: 401 }
+      );
+    }
+
+    if (!isRepListUserActive(user)) {
+      return NextResponse.json(
+        { error: "Your account is inactive. Please contact admin." },
+        { status: 403 },
       );
     }
 
