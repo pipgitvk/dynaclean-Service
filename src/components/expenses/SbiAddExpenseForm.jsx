@@ -88,7 +88,7 @@ export default function AddExpenseForm({
     }
 
     if (needsStateAndAddress && !String(data.address || "").trim()) {
-      toast.error("Please enter address");
+      toast.error("Please enter area");
       return;
     }
 
@@ -199,19 +199,18 @@ export default function AddExpenseForm({
       ) : null}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        <div>
-          <label className="block text-sm font-medium mb-1">
-            {isSbiUi ? "Date of Completion Task *" : "Expense Date *"}
-          </label>
-          <input
-            type="date"
-            {...register("TravelDate", { required: true })}
-            className={fieldClass}
-          />
-        </div>
-
         {isSbiUi ? (
           <>
+            <div>
+              <label className="block text-sm font-medium mb-1">
+                Date of Completion Task *
+              </label>
+              <input
+                type="date"
+                {...register("TravelDate", { required: true })}
+                className={fieldClass}
+              />
+            </div>
             <div>
               <label className="block text-sm font-medium mb-1">Service Type *</label>
               <select
@@ -229,28 +228,34 @@ export default function AddExpenseForm({
                 ))}
               </select>
             </div>
-          </>
-        ) : null}
-
-        {isSbiUi ? (
-          <div className="sm:col-span-2">
-            <label className="block text-sm font-medium mb-1">Expense Mode *</label>
-            <select
-              {...register("expense_status", { required: true })}
-              className={fieldClass}
-              defaultValue=""
-            >
-              <option value="" disabled>
-                Select expense type
-              </option>
-              {SBI_EXPENSE_STATUS_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
+            <div>
+              <label className="block text-sm font-medium mb-1">Expense Mode *</label>
+              <select
+                {...register("expense_status", { required: true })}
+                className={fieldClass}
+                defaultValue=""
+              >
+                <option value="" disabled>
+                  Select expense type
                 </option>
-              ))}
-            </select>
+                {SBI_EXPENSE_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </>
+        ) : (
+          <div>
+            <label className="block text-sm font-medium mb-1">Expense Date *</label>
+            <input
+              type="date"
+              {...register("TravelDate", { required: true })}
+              className={fieldClass}
+            />
           </div>
-        ) : null}
+        )}
 
         {isTravelExpense ? (
           <>
@@ -283,28 +288,64 @@ export default function AddExpenseForm({
           </>
         ) : null}
 
-        <div>
-          <label className="block text-sm font-medium mb-1">Meeting Person Name *</label>
-          <input
-            {...register("person_name", { required: true })}
-            className={fieldClass}
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1">Person Contact *</label>
-          <input
-            {...register("person_contact", { required: true })}
-            className={fieldClass}
-          />
-        </div>
-        <div>
-          <label className="block text-sm font-medium mb-1">Designation</label>
-          <input
-            {...register("designation")}
-            className={fieldClass}
-            placeholder="e.g. Manager"
-          />
-        </div>
+        {isSbiUi ? (
+          <div className="lg:col-span-3 space-y-3">
+            <h3 className="text-sm font-semibold text-slate-800">
+              Meeting Person Details
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              <div>
+                <label className="block text-sm font-medium mb-1">
+                  Meeting Person Name *
+                </label>
+                <input
+                  {...register("person_name", { required: true })}
+                  className={fieldClass}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Person Contact *</label>
+                <input
+                  {...register("person_contact", { required: true })}
+                  className={fieldClass}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium mb-1">Designation</label>
+                <input
+                  {...register("designation")}
+                  className={fieldClass}
+                  placeholder="e.g. Manager"
+                />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div>
+              <label className="block text-sm font-medium mb-1">Meeting Person Name *</label>
+              <input
+                {...register("person_name", { required: true })}
+                className={fieldClass}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Person Contact *</label>
+              <input
+                {...register("person_contact", { required: true })}
+                className={fieldClass}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Designation</label>
+              <input
+                {...register("designation")}
+                className={fieldClass}
+                placeholder="e.g. Manager"
+              />
+            </div>
+          </>
+        )}
 
         {isSbiUi && expenseStatus === "travel" ? (
           <div>
@@ -407,7 +448,7 @@ export default function AddExpenseForm({
           </div>
         ) : null}
         {isFoodOrHotelExpense ? (
-          <>
+          <div className="flex flex-col gap-4">
             <div>
               <label className="block text-sm font-medium mb-1">State *</label>
               <Controller
@@ -426,8 +467,8 @@ export default function AddExpenseForm({
                 )}
               />
             </div>
-            <div className="sm:col-span-2 lg:col-span-3">
-              <label className="block text-sm font-medium mb-1">Address *</label>
+            <div>
+              <label className="block text-sm font-medium mb-1">Area *</label>
               <textarea
                 {...register("address", { required: true })}
                 rows={2}
@@ -435,7 +476,7 @@ export default function AddExpenseForm({
                 className={fieldClass}
               />
             </div>
-          </>
+          </div>
         ) : null}
         {isSbiUi && expenseStatus === "food" ? (
           <div>
