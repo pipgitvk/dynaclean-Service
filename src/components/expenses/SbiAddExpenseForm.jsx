@@ -3,7 +3,7 @@
 import { Controller, useForm } from "react-hook-form";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import {
   getSbiFoodAmountError,
@@ -43,7 +43,8 @@ export default function AddExpenseForm({
   const isSbiUi = uiVariant === "sbi";
   const router = useRouter();
   const [isSubmitting, setSubmitting] = useState(false);
-  const { register, handleSubmit, reset, watch, control } = useForm({
+  const { register, handleSubmit, reset, watch, control, setValue } = useForm({
+    shouldUnregister: true,
     defaultValues: {
       expense_status: "",
       service_type: "",
@@ -65,6 +66,14 @@ export default function AddExpenseForm({
     () => INDIAN_STATES.map((st) => ({ value: st, label: st })),
     [],
   );
+
+  useEffect(() => {
+    if (!isFoodOrHotelExpense) {
+      setValue("state", "");
+      setValue("address", "");
+    }
+  }, [isFoodOrHotelExpense, setValue]);
+
   const onSubmit = async (data) => {
     if (isSbiUi && !data.expense_status) {
       toast.error("Please select expense mode");
@@ -140,6 +149,11 @@ export default function AddExpenseForm({
         payload.train_class = isSbiTrainTravelMode(data.travel_mode)
           ? String(data.train_class || "").trim()
           : "";
+      }
+
+      if (status === "travel" || status === "other") {
+        payload.state = "";
+        payload.address = "";
       }
     }
 
@@ -452,7 +466,7 @@ export default function AddExpenseForm({
               <Controller
                 name="state"
                 control={control}
-                rules={{ required: true }}
+                rules={{ required: "Please select state" }}
                 render={({ field }) => (
                   <SearchableSelect
                     options={indianStateOptions}

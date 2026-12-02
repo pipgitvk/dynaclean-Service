@@ -242,7 +242,9 @@ export async function POST(req) {
     }
 
     const expenseState = String(fields.state || "").trim() || null;
-    if (expenseStatus && !expenseState) {
+    const needsExpenseState =
+      expenseStatus === "food" || expenseStatus === "hotel";
+    if (needsExpenseState && !expenseState) {
       return NextResponse.json({ error: "Please select state." }, { status: 400 });
     }
     if (expenseState && !INDIAN_STATES.includes(expenseState)) {
