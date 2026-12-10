@@ -8,6 +8,10 @@ import dayjs from "dayjs";
 import { generateServiceReportPDF, downloadPDF } from "@/utils/pdfGenerator";
 import { getSignatureImageSrc } from "@/utils/signatureUrl";
 import { isInstallationReportLayout } from "@/utils/reportLayout";
+import {
+  PENDING_STATUS_OPTIONS,
+  pendingStatusFromStored,
+} from "@/lib/servicePendingStatus";
 
 const signaturePadBoxClass =
   "rounded-lg border-2 border-gray-300 bg-gray-50 p-3 mb-4 shadow-sm";
@@ -81,8 +85,23 @@ const FormInput = ({
 );
 
 export default function ServiceForm({ service }) {
+  const installationLayout =
+    isInstallationReportLayout(service.complaint_summary) ||
+    service.service_type === "INSTALLATION";
   const isNewReport = Boolean(service.isNewReport);
   const isReportLocked = service.status === "COMPLETED" && !isNewReport;
+  const storedStatusNorm = String(service.status || "")
+    .trim()
+    .toUpperCase();
+  const [completionChoice, setCompletionChoice] = useState(() => {
+    if (isNewReport) return "";
+    if (storedStatusNorm === "COMPLETED") return "COMPLETED";
+    if (storedStatusNorm) return "NOT_COMPLETED";
+    return "";
+  });
+  const [pendingReason, setPendingReason] = useState(() =>
+    pendingStatusFromStored(service.status),
+  );
   const storedEngineerSign = isNewReport
     ? null
     : service.authorised_person_sign || service.authorized_person_sign;
@@ -143,14 +162,9 @@ export default function ServiceForm({ service }) {
     customer_name: isNewReport ? "" : service.customer_name || "",
     customer_designation: isNewReport ? "" : service.customer_designation || "",
     customer_mobile: isNewReport ? "" : service.customer_mobile || "",
-    // NEW: Fields for completion status
-    completion_engineer_name: "",
-    completion_engineer_designation: "",
-    completion_engineer_mobile: "",
-    completion_customer_name: "",
-    completion_customer_designation: "",
-    completion_customer_mobile: "",
-    // NEW: Location fields
+    engineers_remark: isNewReport ? "" : service.engineers_remark || "",
+    defects_found: isNewReport ? "" : service.defects_found || "",
+    // Location fields
     latitude: "",
     longitude: "",
     location_address: "",
@@ -172,13 +186,9 @@ export default function ServiceForm({ service }) {
 
   const engineerSignaturePadRef = useRef(null);
   const customerSignaturePadRef = useRef(null);
-  const completionEngineerSignaturePadRef = useRef(null); // NEW
-  const completionCustomerSignaturePadRef = useRef(null); // NEW
 
   const engineerCanvasRef = useRef(null);
   const customerCanvasRef = useRef(null);
-  const completionEngineerCanvasRef = useRef(null); // NEW
-  const completionCustomerCanvasRef = useRef(null); // NEW
 
   const resizeCanvas = (canvas) => {
     if (!canvas) return;
@@ -189,34 +199,17 @@ export default function ServiceForm({ service }) {
   };
 
   useEffect(() => {
-    // Original signature pads (for PENDING statuses)
-    if (formData.status !== "COMPLETED") {
-      if (engineerCanvasRef.current) {
-        resizeCanvas(engineerCanvasRef.current);
-        engineerSignaturePadRef.current = new SignaturePad(
-          engineerCanvasRef.current
-        );
-      }
-      if (customerCanvasRef.current) {
-        resizeCanvas(customerCanvasRef.current);
-        customerSignaturePadRef.current = new SignaturePad(
-          customerCanvasRef.current
-        );
-      }
-    } else {
-      // NEW: Initialize completion signature pads
-      if (completionEngineerCanvasRef.current) {
-        resizeCanvas(completionEngineerCanvasRef.current);
-        completionEngineerSignaturePadRef.current = new SignaturePad(
-          completionEngineerCanvasRef.current
-        );
-      }
-      if (completionCustomerCanvasRef.current) {
-        resizeCanvas(completionCustomerCanvasRef.current);
-        completionCustomerSignaturePadRef.current = new SignaturePad(
-          completionCustomerCanvasRef.current
-        );
-      }
+    if (engineerCanvasRef.current) {
+      resizeCanvas(engineerCanvasRef.current);
+      engineerSignaturePadRef.current = new SignaturePad(
+        engineerCanvasRef.current,
+      );
+    }
+    if (customerCanvasRef.current) {
+      resizeCanvas(customerCanvasRef.current);
+      customerSignaturePadRef.current = new SignaturePad(
+        customerCanvasRef.current,
+      );
     }
 
     return () => {
@@ -224,46 +217,46 @@ export default function ServiceForm({ service }) {
         engineerSignaturePadRef.current.off();
       if (customerSignaturePadRef.current)
         customerSignaturePadRef.current.off();
-      if (completionEngineerSignaturePadRef.current)
-        completionEngineerSignaturePadRef.current.off();
-      if (completionCustomerSignaturePadRef.current)
-        completionCustomerSignaturePadRef.current.off();
     };
-  }, [formData.status]);
+  }, [completionChoice]);
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-
-    if (name === "status" && value === "COMPLETED") {
+  const handleCompletionChoiceChange = (e) => {
+    const choice = e.target.value;
+    setCompletionChoice(choice);
+    if (choice === "COMPLETED") {
       setFormData((prev) => ({
         ...prev,
         status: "COMPLETED",
-        completion_remark: "",
         completed_date: dayjs().format("YYYY-MM-DD"),
-        // 🔑 keep checklist, complaint, observation, spares, etc.
-        completion_engineer_name: "",
-        completion_engineer_designation: "",
-        completion_engineer_mobile: "",
-        completion_customer_name: "",
-        completion_customer_designation: "",
-        completion_customer_mobile: "",
       }));
-
-      // clear only signatures
-      if (engineerSignaturePadRef.current)
-        engineerSignaturePadRef.current.clear();
-      if (customerSignaturePadRef.current)
-        customerSignaturePadRef.current.clear();
-      if (completionEngineerSignaturePadRef.current)
-        completionEngineerSignaturePadRef.current.clear();
-      if (completionCustomerSignaturePadRef.current)
-        completionCustomerSignaturePadRef.current.clear();
+    } else if (choice === "NOT_COMPLETED") {
+      setFormData((prev) => ({
+        ...prev,
+        status: pendingReason,
+      }));
     } else {
       setFormData((prev) => ({
         ...prev,
-        [name]: value,
+        status: "SELECT",
       }));
     }
+  };
+
+  const handlePendingReasonChange = (e) => {
+    const reason = e.target.value;
+    setPendingReason(reason);
+    setFormData((prev) => ({
+      ...prev,
+      status: reason,
+    }));
+  };
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
   };
 
   const handleChecklistChange = (e) => {
@@ -297,16 +290,6 @@ export default function ServiceForm({ service }) {
       engineerSignaturePadRef.current.clear();
     if (type === "customer" && customerSignaturePadRef.current)
       customerSignaturePadRef.current.clear();
-    if (
-      type === "completion_engineer" &&
-      completionEngineerSignaturePadRef.current
-    )
-      completionEngineerSignaturePadRef.current.clear();
-    if (
-      type === "completion_customer" &&
-      completionCustomerSignaturePadRef.current
-    )
-      completionCustomerSignaturePadRef.current.clear();
   };
 
   // Location fetching functions
@@ -421,8 +404,12 @@ export default function ServiceForm({ service }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    if (formData.status === "SELECT" || !formData.status) {
-      toast.error("Please select a status");
+    if (!completionChoice) {
+      toast.error("Please select Completed or Not Completed");
+      return;
+    }
+    if (completionChoice === "NOT_COMPLETED" && !pendingReason) {
+      toast.error("Please select a pending reason");
       return;
     }
 
@@ -435,6 +422,7 @@ export default function ServiceForm({ service }) {
     data.append("serial_number", formData.serial_number);
     data.append("status", formData.status);
     data.append("service_type", service.service_type || "");
+    data.append("installation_layout", installationLayout ? "true" : "false");
     // ✅ Service date used in reports (today by default; completed_date if completed)
     const reportServiceDate =
       formData.status === "COMPLETED"
@@ -451,10 +439,11 @@ export default function ServiceForm({ service }) {
       spareParts.map((p) => p.tobereplaced).join(",")
     );
 
-    if (service.service_type === "INSTALLATION") {
+    if (installationLayout) {
       data.append("trainees", JSON.stringify(trainees));
       data.append("defects_on_inspection", formData.defects_found || "");
       data.append("engineer_remarks", formData.engineers_remark || "");
+      data.append("engineer_notes", formData.engineers_remark || "");
     }
 
     // ✅ Service details (always included)
@@ -477,88 +466,40 @@ export default function ServiceForm({ service }) {
     });
 
     if (formData.status === "COMPLETED") {
-      // COMPLETED CASE
       data.append("completion_remark", formData.completion_remark || "");
       data.append("completed_date", formData.completed_date || "");
+    }
 
-      // Engineer (mapped to authorized_person_* for backend compatibility)
-      data.append(
-        "authorized_person_name",
-        formData.completion_engineer_name || ""
-      );
-      data.append(
-        "authorized_person_designation",
-        formData.completion_engineer_designation || ""
-      );
-      data.append(
-        "authorized_person_mobile",
-        formData.completion_engineer_mobile || ""
-      );
+    data.append(
+      "authorized_person_name",
+      formData.authorized_person_name || "",
+    );
+    data.append(
+      "authorized_person_designation",
+      formData.authorized_person_designation || "",
+    );
+    data.append(
+      "authorized_person_mobile",
+      formData.authorized_person_mobile || "",
+    );
+    data.append("customer_name", formData.customer_name || "");
+    data.append("customer_designation", formData.customer_designation || "");
+    data.append("customer_mobile", formData.customer_mobile || "");
 
-      // Customer
-      data.append("customer_name", formData.completion_customer_name || "");
+    if (
+      engineerSignaturePadRef.current &&
+      !engineerSignaturePadRef.current.isEmpty()
+    ) {
       data.append(
-        "customer_designation",
-        formData.completion_customer_designation || ""
+        "authorized_person_sign",
+        engineerSignaturePadRef.current.toDataURL(),
       );
-      data.append("customer_mobile", formData.completion_customer_mobile || "");
-
-      // ✅ Signatures
-      if (
-        completionEngineerSignaturePadRef.current &&
-        !completionEngineerSignaturePadRef.current.isEmpty()
-      ) {
-        data.append(
-          "authorized_person_sign",
-          completionEngineerSignaturePadRef.current.toDataURL()
-        );
-      }
-      if (
-        completionCustomerSignaturePadRef.current &&
-        !completionCustomerSignaturePadRef.current.isEmpty()
-      ) {
-        data.append(
-          "customer_sign",
-          completionCustomerSignaturePadRef.current.toDataURL()
-        );
-      }
-    } else {
-      // PENDING or PENDING FOR SPARES
-      data.append(
-        "authorized_person_name",
-        formData.authorized_person_name || ""
-      );
-      data.append(
-        "authorized_person_designation",
-        formData.authorized_person_designation || ""
-      );
-      data.append(
-        "authorized_person_mobile",
-        formData.authorized_person_mobile || ""
-      );
-
-      data.append("customer_name", formData.customer_name || "");
-      data.append("customer_designation", formData.customer_designation || "");
-      data.append("customer_mobile", formData.customer_mobile || "");
-
-      if (
-        engineerSignaturePadRef.current &&
-        !engineerSignaturePadRef.current.isEmpty()
-      ) {
-        data.append(
-          "authorized_person_sign",
-          engineerSignaturePadRef.current.toDataURL()
-        );
-      }
-      if (
-        customerSignaturePadRef.current &&
-        !customerSignaturePadRef.current.isEmpty()
-      ) {
-        data.append(
-          "customer_sign",
-          customerSignaturePadRef.current.toDataURL()
-        );
-      }
+    }
+    if (
+      customerSignaturePadRef.current &&
+      !customerSignaturePadRef.current.isEmpty()
+    ) {
+      data.append("customer_sign", customerSignaturePadRef.current.toDataURL());
     }
 
     // 🔎 Debug log
@@ -603,20 +544,17 @@ export default function ServiceForm({ service }) {
         let engineerSignatureData = null;
         let customerSignatureData = null;
         
-        if (formData.status === "COMPLETED") {
-          if (completionEngineerSignaturePadRef.current && !completionEngineerSignaturePadRef.current.isEmpty()) {
-            engineerSignatureData = completionEngineerSignaturePadRef.current.toDataURL();
-          }
-          if (completionCustomerSignaturePadRef.current && !completionCustomerSignaturePadRef.current.isEmpty()) {
-            customerSignatureData = completionCustomerSignaturePadRef.current.toDataURL();
-          }
-        } else {
-          if (engineerSignaturePadRef.current && !engineerSignaturePadRef.current.isEmpty()) {
-            engineerSignatureData = engineerSignaturePadRef.current.toDataURL();
-          }
-          if (customerSignaturePadRef.current && !customerSignaturePadRef.current.isEmpty()) {
-            customerSignatureData = customerSignaturePadRef.current.toDataURL();
-          }
+        if (
+          engineerSignaturePadRef.current &&
+          !engineerSignaturePadRef.current.isEmpty()
+        ) {
+          engineerSignatureData = engineerSignaturePadRef.current.toDataURL();
+        }
+        if (
+          customerSignaturePadRef.current &&
+          !customerSignaturePadRef.current.isEmpty()
+        ) {
+          customerSignatureData = customerSignaturePadRef.current.toDataURL();
         }
         
         const pdfData = {
@@ -639,12 +577,12 @@ export default function ServiceForm({ service }) {
           to_be_replaced: spareParts.map((p) => p.tobereplaced).join(","),
           service_rate: formData.service_rating,
           feedback: formData.customer_feedback,
-          authorised_person_name: formData.status === "COMPLETED" ? formData.completion_engineer_name : formData.authorized_person_name,
-          authorised_person_designation: formData.status === "COMPLETED" ? formData.completion_engineer_designation : formData.authorized_person_designation,
-          authorised_person_mobile: formData.status === "COMPLETED" ? formData.completion_engineer_mobile : formData.authorized_person_mobile,
-          customer_name: formData.status === "COMPLETED" ? formData.completion_customer_name : formData.customer_name,
-          customer_designation: formData.status === "COMPLETED" ? formData.completion_customer_designation : formData.customer_designation,
-          customer_mobile: formData.status === "COMPLETED" ? formData.completion_customer_mobile : formData.customer_mobile,
+          authorised_person_name: formData.authorized_person_name,
+          authorised_person_designation: formData.authorized_person_designation,
+          authorised_person_mobile: formData.authorized_person_mobile,
+          customer_name: formData.customer_name,
+          customer_designation: formData.customer_designation,
+          customer_mobile: formData.customer_mobile,
           authorised_person_sign_data: engineerSignatureData,
           customer_sign_data: customerSignatureData,
         };
@@ -679,7 +617,7 @@ export default function ServiceForm({ service }) {
             service_rating: formData.service_rating,
             customer_feedback: formData.customer_feedback,
           };
-        } else if (service.service_type === "INSTALLATION") {
+        } else if (installationLayout) {
           installData = {
             defects_on_inspection: formData.defects_found,
             engineer_remarks: formData.engineers_remark,
@@ -798,31 +736,50 @@ export default function ServiceForm({ service }) {
         >
           <input type="hidden" name="service_id" value={service.service_id} />
           
-          {/* Status Selection */}
-          <div className="p-4 border rounded-md bg-gray-50">
-            <label className="block mb-1 font-medium text-sm">Status</label>
-            <select
-              name="status"
-              className="border p-2 w-full rounded text-sm"
-              value={formData.status}
-              onChange={handleChange}
-              required
-            >
-              {isNewReport ? (
-                <>
-                  <option value="SELECT">SELECT</option>
-                  <option value="PENDING">PENDING</option>
-                  <option value="PENDING FOR SPARES">PENDING FOR SPARES</option>
-                  <option value="COMPLETED">COMPLETED</option>
-                </>
-              ) : (
-                <>
-                  <option value="PENDING">PENDING</option>
-                  <option value="PENDING FOR SPARES">PENDING FOR SPARES</option>
-                  <option value="COMPLETED">COMPLETED</option>
-                </>
-              )}
-            </select>
+          {/* Status: Completed / Not Completed */}
+          <div className="p-4 border rounded-md bg-gray-50 space-y-3">
+            <div>
+              <label className="block mb-1 font-medium text-sm">Status</label>
+              <select
+                name="completion_choice"
+                className="border p-2 w-full rounded text-sm"
+                value={completionChoice}
+                onChange={handleCompletionChoiceChange}
+                required
+                disabled={isReportLocked}
+              >
+                {isNewReport && !isReportLocked ? (
+                  <option value="">Select</option>
+                ) : null}
+                <option value="COMPLETED">Completed</option>
+                <option value="NOT_COMPLETED">Not Completed</option>
+              </select>
+            </div>
+            {completionChoice === "NOT_COMPLETED" && (
+              <div>
+                <label className="block mb-1 font-medium text-sm">
+                  Pending reason
+                </label>
+                <select
+                  name="pending_reason"
+                  className="border p-2 w-full rounded text-sm"
+                  value={pendingReason}
+                  onChange={handlePendingReasonChange}
+                  required
+                  disabled={isReportLocked}
+                >
+                  {PENDING_STATUS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-gray-600">
+                  Service record status will remain pending and be saved to the
+                  incomplete report log.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Location Section */}
@@ -896,7 +853,7 @@ export default function ServiceForm({ service }) {
             </>
             ) : null}
           
-          {formData.status === "COMPLETED" ? (
+          {completionChoice === "COMPLETED" ? (
             <>
               <div>
                 <label className="block mb-1 font-medium text-sm">
@@ -938,13 +895,14 @@ export default function ServiceForm({ service }) {
                 required={!files["after_completion_images"]?.length}
               />
             </>
-          ) : (
+          ) : null}
+          {completionChoice === "NOT_COMPLETED" ? (
             <FileUploader
               label="Upload Service Images"
               name="completion_images"
               multiple
             />
-          )}
+          ) : null}
           <div className="mb-6 p-4 border rounded-md bg-gray-50">
             <h3 className="text-lg font-semibold mb-3 text-sm">
               CHECKLIST
@@ -970,7 +928,9 @@ export default function ServiceForm({ service }) {
           </div>
           <div className="mb-6 p-4 border rounded-md bg-gray-50">
             <h3 className="text-lg font-semibold mb-3 text-sm">
-              SERVICE RENDERED
+              {installationLayout
+                ? "SERVICE RENDERED: INSTALLATION"
+                : "SERVICE RENDERED"}
             </h3>
             <div className="space-y-4">
               <FormInput
@@ -997,274 +957,239 @@ export default function ServiceForm({ service }) {
                 readOnly={isReportLocked}
                 required
               />
+              {installationLayout ? (
+                <FormInput
+                  label="Engineer's Note"
+                  name="engineers_remark"
+                  type="textarea"
+                  rows={3}
+                  value={formData.engineers_remark}
+                  onChange={handleChange}
+                  readOnly={isReportLocked}
+                  required
+                />
+              ) : null}
             </div>
           </div>
-          {/* this is */}
-          <div className="mb-6 p-4 border rounded-md bg-gray-50">
-            <div className="md:hidden">
-              {/* Stacked layout for small screens (mobile) */}
-              {spareParts.map((part, index) => (
-                <div
-                  key={index}
-                  className="mb-4 p-4 border rounded-lg shadow-sm bg-white"
+          {installationLayout ? (
+            <div className="mb-6 p-4 border rounded-md bg-gray-50">
+              <h3 className="text-lg font-semibold mb-3 text-sm">
+                INSTALLATION AND DEMONSTRATION
+              </h3>
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Defects Found on Inspection
+                </label>
+                <textarea
+                  name="defects_found"
+                  value={formData.defects_found || ""}
+                  onChange={handleChange}
+                  placeholder="Enter defects observed during inspection"
+                  className="w-full rounded-lg border border-gray-300 p-2 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  rows={3}
+                  readOnly={isReportLocked}
+                />
+              </div>
+              <div className="overflow-x-auto bg-white shadow-sm rounded-lg border border-gray-200">
+                <table
+                  className="w-full text-left border-collapse"
+                  id="traineesTable"
                 >
-                  <div className="flex justify-between items-center mb-2">
-                    <span className="text-xs font-bold text-gray-500">
-                      S. No.
-                    </span>
-                    <span className="text-sm font-semibold text-gray-900">
-                      {index + 1}
-                    </span>
-                  </div>
-
-                  <div className="mb-2">
-                    <label
-                      htmlFor={`replaced-${index}`}
-                      className="block text-xs font-medium text-gray-500 mb-1"
-                    >
+                  <thead className="bg-gray-200">
+                    <tr>
+                      <th className="p-2 sm:p-3 text-sm font-semibold text-gray-700 uppercase border-b-2 border-gray-300">
+                        S. No.
+                      </th>
+                      <th className="p-2 sm:p-3 text-sm font-semibold text-gray-700 uppercase border-b-2 border-gray-300">
+                        NAME OF TRAINEES
+                      </th>
+                      <th className="p-2 sm:p-3 text-sm font-semibold text-gray-700 uppercase border-b-2 border-gray-300">
+                        DESIGNATION
+                      </th>
+                      <th className="p-2 sm:p-3 text-sm font-semibold text-gray-700 uppercase border-b-2 border-gray-300">
+                        CONTACT NO.
+                      </th>
+                      <th className="p-2 sm:p-3 border-b-2 border-gray-300" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trainees.map((trainee, index) => (
+                      <tr
+                        key={trainee.id}
+                        className="border-b border-gray-200 hover:bg-gray-50"
+                      >
+                        <td className="p-2 sm:p-3 text-gray-600">{index + 1}</td>
+                        <td className="p-2 sm:p-3">
+                          <input
+                            type="text"
+                            value={trainee.name}
+                            onChange={(e) =>
+                              handleTraineeChange(
+                                trainee.id,
+                                "name",
+                                e.target.value,
+                              )
+                            }
+                            className="w-full border border-gray-300 rounded-md p-2 text-sm"
+                            placeholder="Enter name"
+                            readOnly={isReportLocked}
+                          />
+                        </td>
+                        <td className="p-2 sm:p-3">
+                          <input
+                            type="text"
+                            value={trainee.designation}
+                            onChange={(e) =>
+                              handleTraineeChange(
+                                trainee.id,
+                                "designation",
+                                e.target.value,
+                              )
+                            }
+                            className="w-full border border-gray-300 rounded-md p-2 text-sm"
+                            placeholder="Enter designation"
+                            required
+                            readOnly={isReportLocked}
+                          />
+                        </td>
+                        <td className="p-2 sm:p-3">
+                          <input
+                            type="text"
+                            value={trainee.contact}
+                            onChange={(e) =>
+                              handleTraineeChange(
+                                trainee.id,
+                                "contact",
+                                e.target.value,
+                              )
+                            }
+                            className="w-full border border-gray-300 rounded-md p-2 text-sm"
+                            placeholder="Enter contact number"
+                            required
+                            readOnly={isReportLocked}
+                          />
+                        </td>
+                        <td className="p-2 sm:p-3 text-center">
+                          {trainees.length > 1 && !isReportLocked ? (
+                            <button
+                              type="button"
+                              onClick={() => removeTrainee(trainee.id)}
+                              className="bg-red-500 hover:bg-red-600 text-white font-bold p-1 rounded-full w-6 h-6"
+                              aria-label="Remove trainee"
+                            >
+                              &times;
+                            </button>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {!isReportLocked ? (
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={addTrainee}
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg text-sm"
+                  >
+                    Add Trainee ➕
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className="mb-6 p-4 border rounded-md bg-gray-50">
+              <div className="md:hidden">
+                {spareParts.map((part, index) => (
+                  <div
+                    key={index}
+                    className="mb-4 p-4 border rounded-lg shadow-sm bg-white"
+                  >
+                    <p className="text-sm font-semibold text-gray-900 mb-2">
+                      S. No. {index + 1}
+                    </p>
+                    <label className="block text-xs font-medium text-gray-500 mb-1">
                       REPLACED
                     </label>
                     <input
-                      id={`replaced-${index}`}
                       type="text"
                       name="replaced"
-                      data-index={index}
                       value={part.replaced}
                       onChange={(e) => handleSparePartChange(index, e)}
                       readOnly={isReportLocked}
-                      className="w-full p-2 border border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 disabled:bg-gray-100 text-sm"
+                      className="w-full p-2 border border-gray-300 rounded-md text-sm mb-2"
                     />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor={`tobereplaced-${index}`}
-                      className="block text-xs font-medium text-gray-500 mb-1"
-                    >
+                    <label className="block text-xs font-medium text-gray-500 mb-1">
                       TO BE REPLACED
                     </label>
                     <input
-                      id={`tobereplaced-${index}`}
                       type="text"
                       name="tobereplaced"
-                      data-index={index}
                       value={part.tobereplaced}
                       onChange={(e) => handleSparePartChange(index, e)}
                       readOnly={isReportLocked}
-                      className="w-full p-2 border border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 disabled:bg-gray-100 text-sm"
+                      className="w-full p-2 border border-gray-300 rounded-md text-sm"
                     />
                   </div>
-                </div>
-              ))}
-            </div>
-
-            {/* new section foro the training */}
-            {service.service_type === "INSTALLATION" ? (
-              <>
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Defects Found on Inspection
-                  </label>
-                  <textarea
-                    name="defects_found"
-                    value={formData.defects_found || ""}
-                    onChange={handleChange}
-                    placeholder="Enter defects observed during inspection"
-                    className="w-full rounded-lg border border-gray-300 p-2 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    rows={3}
-                  />
-                </div>
-                {/* ✅ Engineer's Remark */}
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Engineer&apos;s Remark
-                  </label>
-                  <textarea
-                    name="engineers_remark"
-                    value={formData.engineers_remark || ""}
-                    onChange={handleChange}
-                    placeholder="Enter engineer's remarks"
-                    className="w-full rounded-lg border border-gray-300 p-2 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    rows={3}
-                  />
-                </div>
-                <div className="max-w-4xl mx-auto bg-white shadow-xl rounded-lg p-4 sm:p-6">
-                  <div className="overflow-x-auto">
-                    <table
-                      className="w-full text-left border-collapse"
-                      id="traineesTable"
-                    >
-                      <thead className="bg-gray-200">
-                        <tr>
-                          <th className="p-2 sm:p-3 text-sm font-semibold text-gray-700 uppercase tracking-wider border-b-2 border-gray-300 rounded-tl-lg">
-                            S. No.
-                          </th>
-                          <th className="p-2 sm:p-3 text-sm font-semibold text-gray-700 uppercase tracking-wider border-b-2 border-gray-300">
-                            NAME OF TRAINEES
-                          </th>
-                          <th className="p-2 sm:p-3 text-sm font-semibold text-gray-700 uppercase tracking-wider border-b-2 border-gray-300">
-                            DESIGNATION
-                          </th>
-                          <th className="p-2 sm:p-3 text-sm font-semibold text-gray-700 uppercase tracking-wider border-b-2 border-gray-300 rounded-tr-lg">
-                            CONTACT NO.
-                          </th>
-                          <th className="p-2 sm:p-3 border-b-2 border-gray-300"></th>
+                ))}
+              </div>
+              {!isReportLocked ? (
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="min-w-full divide-y divide-gray-300">
+                    <thead className="bg-gray-200">
+                      <tr>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                          S. No.
+                        </th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                          REPLACED
+                        </th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                          TO BE REPLACED
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="bg-white divide-y divide-gray-200">
+                      {spareParts.map((part, index) => (
+                        <tr key={index}>
+                          <td className="px-6 py-4 text-sm">{index + 1}</td>
+                          <td className="px-6 py-4">
+                            <input
+                              type="text"
+                              name="replaced"
+                              value={part.replaced}
+                              onChange={(e) => handleSparePartChange(index, e)}
+                              className="w-full p-2 border-gray-300 rounded-md text-sm"
+                            />
+                          </td>
+                          <td className="px-6 py-4">
+                            <input
+                              type="text"
+                              name="tobereplaced"
+                              value={part.tobereplaced}
+                              onChange={(e) => handleSparePartChange(index, e)}
+                              className="w-full p-2 border-gray-300 rounded-md text-sm"
+                            />
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {trainees.map((trainee, index) => (
-                          <tr
-                            key={trainee.id}
-                            className="border-b border-gray-200 hover:bg-gray-100 transition-colors duration-200"
-                          >
-                            <td className="p-2 sm:p-3 text-gray-600">
-                              {index + 1}
-                            </td>
-                            <td className="p-2 sm:p-3">
-                              <input
-                                type="text"
-                                value={trainee.name}
-                                onChange={(e) =>
-                                  handleTraineeChange(
-                                    trainee.id,
-                                    "name",
-                                    e.target.value
-                                  )
-                                }
-                                className="w-full border border-gray-300 rounded-md p-1 sm:p-2 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-200"
-                                placeholder="Enter name"
-                              />
-                            </td>
-                            <td className="p-2 sm:p-3">
-                              <input
-                                type="text"
-                                value={trainee.designation}
-                                onChange={(e) =>
-                                  handleTraineeChange(
-                                    trainee.id,
-                                    "designation",
-                                    e.target.value
-                                  )
-                                }
-                                className="w-full border border-gray-300 rounded-md p-1 sm:p-2 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-200"
-                                placeholder="Enter designation"
-                                required
-                              />
-                            </td>
-                            <td className="p-2 sm:p-3">
-                              <input
-                                type="text"
-                                value={trainee.contact}
-                                onChange={(e) =>
-                                  handleTraineeChange(
-                                    trainee.id,
-                                    "contact",
-                                    e.target.value
-                                  )
-                                }
-                                className="w-full border border-gray-300 rounded-md p-1 sm:p-2 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all duration-200"
-                                placeholder="Enter contact number"
-                                required
-                              />
-                            </td>
-                            <td className="p-2 sm:p-3 text-center">
-                              {trainees.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => removeTrainee(trainee.id)}
-                                  className="bg-red-500 hover:bg-red-600 text-white font-bold p-1 rounded-full w-6 h-6 flex items-center justify-center transition-transform duration-200 hover:scale-110"
-                                  aria-label="Remove trainee"
-                                >
-                                  &times;
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="mt-6 flex justify-center sm:justify-start">
-                    <button
-                      type="button"
-                      onClick={addTrainee}
-                      className="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg shadow-md transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      Add Trainee ➕
-                    </button>
-                  </div>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              </>
-            ) : (
-              <></>
-            )}
-
-            {/* end of new sectiomn */}
-
-            {service.service_type !== "INSTALLATION" && !isReportLocked && (
-
-            <div className="hidden md:block overflow-x-auto">
-              {/* Traditional table layout for medium and larger screens */}
-              <table className="min-w-full divide-y divide-gray-300">
-                <thead className="bg-gray-200">
-                  <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      S. No.
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      REPLACED
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      TO BE REPLACED
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {spareParts.map((part, index) => (
-                    <tr key={index}>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                        {index + 1}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <input
-                          type="text"
-                          name="replaced"
-                          data-index={index}
-                          value={part.replaced}
-                          onChange={(e) => handleSparePartChange(index, e)}
-                          readOnly={isReportLocked}
-                          className="w-full p-2 border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 disabled:bg-gray-100 text-sm"
-                        />
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <input
-                          type="text"
-                          name="tobereplaced"
-                          data-index={index}
-                          value={part.tobereplaced}
-                          onChange={(e) => handleSparePartChange(index, e)}
-                          readOnly={isReportLocked}
-                          className="w-full p-2 border-gray-300 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 disabled:bg-gray-100 text-sm"
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              ) : null}
+              {!isReportLocked ? (
+                <button
+                  type="button"
+                  onClick={addSparePartRow}
+                  disabled={spareParts.length >= 5}
+                  className="mt-4 px-4 py-2 bg-blue-600 text-white font-medium rounded-md text-sm disabled:bg-gray-400"
+                >
+                  Add Row
+                </button>
+              ) : null}
             </div>
-            )}
-
-            {service.service_type !== "INSTALLATION" && !isReportLocked && (
-              <button
-                type="button"
-                onClick={addSparePartRow}
-                disabled={spareParts.length >= 5}
-                className="mt-4 px-4 py-2 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition duration-150 ease-in-out disabled:bg-gray-400 text-sm"
-              >
-                Add Row
-              </button>
-            )}
-          </div>
+          )}
           <div className="mt-6">
             <label className="block text-sm font-medium text-gray-700">
               <strong>Please Rate the service:</strong>
@@ -1304,233 +1229,127 @@ export default function ServiceForm({ service }) {
             className="mt-4"
           />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-10 mb-6">
-            {/* Conditional Rendering for PENDING Status */}
-            {formData.status !== "COMPLETED" && (
-              <>
-                <div>
-                  <h3 className={signatureSectionTitleClass}>
-                    Authorized Person (Engineer)
-                  </h3>
-                  {storedEngineerSign && getSignatureImageSrc(storedEngineerSign) ? (
-                    <img
-                      src={getSignatureImageSrc(storedEngineerSign)}
-                      alt="Authorized Person Signature"
-                      className="w-full max-h-52 object-contain border-2 border-gray-300 rounded-lg bg-white mb-4 p-2"
+            <div>
+              <h3 className={signatureSectionTitleClass}>
+                Authorized Person (Engineer)
+              </h3>
+              {storedEngineerSign && getSignatureImageSrc(storedEngineerSign) ? (
+                <img
+                  src={getSignatureImageSrc(storedEngineerSign)}
+                  alt="Authorized Person Signature"
+                  className="w-full max-h-52 object-contain border-2 border-gray-300 rounded-lg bg-white mb-4 p-2"
+                />
+              ) : (
+                <div
+                  className={`${signaturePadBoxClass} engineer-signature-placeholder`}
+                >
+                  <label className="block text-sm font-medium text-gray-800 mb-2">
+                    Signature:
+                  </label>
+                  <div className={signatureCanvasWrapClass}>
+                    <canvas
+                      ref={engineerCanvasRef}
+                      width="400"
+                      height="200"
+                      className={signatureCanvasClass}
                     />
-                  ) : (
-                    <div
-                      className={`${signaturePadBoxClass} engineer-signature-placeholder`}
+                  </div>
+                  <div className="mt-2 flex justify-end no-print">
+                    <button
+                      type="button"
+                      onClick={() => clearSignature("engineer")}
+                      className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
                     >
-                      <label className="block text-sm font-medium text-gray-800 mb-2">
-                        Signature:
-                      </label>
-                      <div className={signatureCanvasWrapClass}>
-                        <canvas
-                          ref={engineerCanvasRef}
-                          width="400"
-                          height="200"
-                          className={signatureCanvasClass}
-                        />
-                      </div>
-                      <div className="mt-2 flex justify-end no-print">
-                        <button
-                          type="button"
-                          onClick={() => clearSignature("engineer")}
-                          className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
-                        >
-                          Clear
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  <FormInput
-                    label="Name"
-                    name="authorized_person_name"
-                    value={formData.authorized_person_name}
-                    onChange={handleChange}
-                    readOnly={isReportLocked}
-                    required
-                  />
-                  <FormInput
-                    label="Designation"
-                    name="authorized_person_designation"
-                    value={formData.authorized_person_designation}
-                    onChange={handleChange}
-                    readOnly={isReportLocked}
-                    required
-                  />
-                  <FormInput
-                    label="Mobile"
-                    name="authorized_person_mobile"
-                    value={formData.authorized_person_mobile}
-                    onChange={handleChange}
-                    readOnly={isReportLocked}
-                    required
-                  />
+                      Clear
+                    </button>
+                  </div>
                 </div>
+              )}
+              <FormInput
+                label="Name"
+                name="authorized_person_name"
+                value={formData.authorized_person_name}
+                onChange={handleChange}
+                readOnly={isReportLocked}
+                required
+              />
+              <FormInput
+                label="Designation"
+                name="authorized_person_designation"
+                value={formData.authorized_person_designation}
+                onChange={handleChange}
+                readOnly={isReportLocked}
+                required
+              />
+              <FormInput
+                label="Mobile"
+                name="authorized_person_mobile"
+                value={formData.authorized_person_mobile}
+                onChange={handleChange}
+                readOnly={isReportLocked}
+                required
+              />
+            </div>
 
-                <div>
-                  <h3 className={signatureSectionTitleClass}>Customer</h3>
-                  {storedCustomerSign && getSignatureImageSrc(storedCustomerSign) ? (
-                    <img
-                      src={getSignatureImageSrc(storedCustomerSign)}
-                      alt="Customer Signature"
-                      className="w-full max-h-52 object-contain border-2 border-gray-300 rounded-lg bg-white mb-4 p-2"
+            <div>
+              <h3 className={signatureSectionTitleClass}>Customer</h3>
+              {storedCustomerSign && getSignatureImageSrc(storedCustomerSign) ? (
+                <img
+                  src={getSignatureImageSrc(storedCustomerSign)}
+                  alt="Customer Signature"
+                  className="w-full max-h-52 object-contain border-2 border-gray-300 rounded-lg bg-white mb-4 p-2"
+                />
+              ) : (
+                <div
+                  className={`${signaturePadBoxClass} customer-signature-placeholder`}
+                >
+                  <label className="block text-sm font-medium text-gray-800 mb-2">
+                    Signature:
+                  </label>
+                  <div className={signatureCanvasWrapClass}>
+                    <canvas
+                      ref={customerCanvasRef}
+                      width="400"
+                      height="200"
+                      className={signatureCanvasClass}
                     />
-                  ) : (
-                    <div
-                      className={`${signaturePadBoxClass} customer-signature-placeholder`}
+                  </div>
+                  <div className="mt-2 flex justify-end no-print">
+                    <button
+                      type="button"
+                      onClick={() => clearSignature("customer")}
+                      className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
                     >
-                      <label className="block text-sm font-medium text-gray-800 mb-2">
-                        Signature:
-                      </label>
-                      <div className={signatureCanvasWrapClass}>
-                        <canvas
-                          ref={customerCanvasRef}
-                          width="400"
-                          height="200"
-                          className={signatureCanvasClass}
-                        />
-                      </div>
-                      <div className="mt-2 flex justify-end no-print">
-                        <button
-                          type="button"
-                          onClick={() => clearSignature("customer")}
-                          className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
-                        >
-                          Clear
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  <FormInput
-                    label="Name"
-                    name="customer_name"
-                    value={formData.customer_name}
-                    onChange={handleChange}
-                    readOnly={isReportLocked}
-                    required
-                  />
-                  <FormInput
-                    label="Designation"
-                    name="customer_designation"
-                    value={formData.customer_designation}
-                    onChange={handleChange}
-                    readOnly={isReportLocked}
-                    required
-                  />
-                  <FormInput
-                    label="Mobile"
-                    name="customer_mobile"
-                    value={formData.customer_mobile}
-                    onChange={handleChange}
-                    readOnly={isReportLocked}
-                    required
-                  />
-                </div>
-              </>
-            )}
-
-            {/* NEW: Dedicated Signature Section for "COMPLETED" Status */}
-            {formData.status === "COMPLETED" && (
-              <>
-                <div>
-                  <h3 className={signatureSectionTitleClass}>
-                    Authorized Person (Engineer)
-                  </h3>
-                  <div className={signaturePadBoxClass}>
-                    <label className="block text-sm font-medium text-gray-800 mb-2">
-                      Signature:
-                    </label>
-                    <div className={signatureCanvasWrapClass}>
-                      <canvas
-                        ref={completionEngineerCanvasRef}
-                        width="400"
-                        height="200"
-                        className={signatureCanvasClass}
-                      />
-                    </div>
-                    <div className="mt-2 flex justify-end no-print">
-                      <button
-                        type="button"
-                        onClick={() => clearSignature("completion_engineer")}
-                        className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
-                      >
-                        Clear
-                      </button>
-                    </div>
+                      Clear
+                    </button>
                   </div>
-                  <FormInput
-                    label="Name"
-                    name="completion_engineer_name"
-                    value={formData.completion_engineer_name}
-                    onChange={handleChange}
-                    required
-                  />
-                  <FormInput
-                    label="Designation"
-                    name="completion_engineer_designation"
-                    value={formData.completion_engineer_designation}
-                    onChange={handleChange}
-                    required
-                  />
-                  <FormInput
-                    label="Mobile"
-                    name="completion_engineer_mobile"
-                    value={formData.completion_engineer_mobile}
-                    onChange={handleChange}
-                    required
-                  />
                 </div>
-
-                <div>
-                  <h3 className={signatureSectionTitleClass}>Customer</h3>
-                  <div className={signaturePadBoxClass}>
-                    <label className="block text-sm font-medium text-gray-800 mb-2">
-                      Signature:
-                    </label>
-                    <div className={signatureCanvasWrapClass}>
-                      <canvas
-                        ref={completionCustomerCanvasRef}
-                        width="400"
-                        height="200"
-                        className={signatureCanvasClass}
-                      />
-                    </div>
-                    <div className="mt-2 flex justify-end no-print">
-                      <button
-                        type="button"
-                        onClick={() => clearSignature("completion_customer")}
-                        className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  </div>
-                  <FormInput
-                    label="Name"
-                    name="completion_customer_name"
-                    value={formData.completion_customer_name}
-                    onChange={handleChange}
-                    required
-                  />
-                  <FormInput
-                    label="Designation"
-                    name="completion_customer_designation"
-                    value={formData.completion_customer_designation}
-                    onChange={handleChange}
-                    required
-                  />
-                  <FormInput
-                    label="Mobile"
-                    name="completion_customer_mobile"
-                    value={formData.completion_customer_mobile}
-                    onChange={handleChange}
-                    required
-                  />
-                </div>
-              </>
-            )}
+              )}
+              <FormInput
+                label="Name"
+                name="customer_name"
+                value={formData.customer_name}
+                onChange={handleChange}
+                readOnly={isReportLocked}
+                required
+              />
+              <FormInput
+                label="Designation"
+                name="customer_designation"
+                value={formData.customer_designation}
+                onChange={handleChange}
+                readOnly={isReportLocked}
+                required
+              />
+              <FormInput
+                label="Mobile"
+                name="customer_mobile"
+                value={formData.customer_mobile}
+                onChange={handleChange}
+                readOnly={isReportLocked}
+                required
+              />
+            </div>
           </div>
           <button
             type="submit"

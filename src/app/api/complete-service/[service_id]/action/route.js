@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getDbConnection } from "@/lib/db";
 import { ensureServiceRecordsCompletedAtColumn } from "@/lib/ensureServiceRecordsCompletedAt";
+import { ensureIncompleteServiceReportsTable } from "@/lib/ensureIncompleteServiceReportsTable";
+import {
+  isAllowedServiceSubmitStatus,
+  normalizeServiceSubmitStatus,
+} from "@/lib/servicePendingStatus";
 import { getISTDateTimeString } from "@/lib/istDateTime";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
@@ -92,13 +97,8 @@ export async function POST(request, context) {
 
     // --- Service Record fields
     const status = formData.get("status");
-    const normalizedStatus = String(status || "").trim().toUpperCase();
-    const allowedSubmitStatuses = new Set([
-      "PENDING",
-      "PENDING FOR SPARES",
-      "COMPLETED",
-    ]);
-    if (!allowedSubmitStatuses.has(normalizedStatus)) {
+    const normalizedStatus = normalizeServiceSubmitStatus(status);
+    if (!isAllowedServiceSubmitStatus(normalizedStatus)) {
       return NextResponse.json(
         { status: "error", message: "Select a valid status before submitting the report." },
         { status: 400 },
@@ -107,6 +107,9 @@ export async function POST(request, context) {
     const completionRemark = formData.get("completion_remark");
     const completedDate = formData.get("completed_date");
     const serviceType = formData.get("service_type");
+    const installationLayout =
+      serviceType === "INSTALLATION" ||
+      formData.get("installation_layout") === "true";
 
     // --- Location fields
     const latitude = formData.get("latitude");
@@ -221,6 +224,102 @@ export async function POST(request, context) {
         .filter(Boolean)
         .join(",");
 
+    // === Incomplete: persist only in incomplete_service_reports
+    if (normalizedStatus !== "COMPLETED") {
+      try {
+        await ensureIncompleteServiceReportsTable(conn);
+        const serviceDate =
+          formData.get("service_date") || new Date().toISOString().split("T")[0];
+        const engineerNotes = formData.get("engineer_notes") || "";
+        const incompleteAttachments = completionImagePaths.filter(Boolean).join(",");
+
+        const [incompleteInsert] = await conn.execute(
+          `INSERT INTO incomplete_service_reports (
+            service_id,
+            pending_status,
+            service_date,
+            checklist,
+            nature_of_complaint,
+            observation,
+            action_taken,
+            engineer_notes,
+            spare_replaced,
+            spare_to_be_replaced,
+            trainees_json,
+            defects_on_inspection,
+            engineer_remarks,
+            service_rating,
+            customer_feedback,
+            authorized_person_name,
+            authorized_person_sign,
+            authorized_person_designation,
+            authorized_person_mobile,
+            customer_name,
+            customer_sign,
+            customer_designation,
+            customer_mobile,
+            attachments,
+            latitude,
+            longitude,
+            location_address
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            serviceId,
+            normalizedStatus,
+            serviceDate,
+            reportFields.checklist,
+            reportFields.nature_of_complaints,
+            reportFields.observation,
+            reportFields.action_taken,
+            engineerNotes,
+            reportFields.replaced,
+            reportFields.to_be_replaced,
+            reportFields.trainees,
+            reportFields.defects_on_inspection,
+            reportFields.engineer_remarks,
+            reportFields.service_rate,
+            reportFields.feedback,
+            reportFields.authorised_person_name,
+            engineerSignPath || "",
+            reportFields.authorised_person_designation,
+            reportFields.authorised_person_mobile,
+            reportFields.customer_name,
+            customerSignPath || "",
+            reportFields.customer_designation,
+            reportFields.customer_mobile,
+            incompleteAttachments,
+            latitude || null,
+            longitude || null,
+            locationAddress || null,
+          ],
+        );
+        console.log(
+          "✅ incomplete_service_reports inserted | id:",
+          incompleteInsert.insertId,
+        );
+      } catch (incompleteErr) {
+        console.error("❌ incomplete_service_reports insert failed:", incompleteErr);
+        return NextResponse.json(
+          {
+            status: "error",
+            message: "Failed to save incomplete report. Please try again.",
+          },
+          { status: 500 },
+        );
+      }
+
+      try {
+        revalidatePath("/user-dashboard/view_service_reports");
+      } catch (revErr) {
+        console.warn("[complete-service] revalidatePath:", revErr?.message || revErr);
+      }
+
+      return NextResponse.json({
+        status: "success",
+        message: "Incomplete report saved successfully",
+      });
+    }
+
     const finalAttachments = mergeList(existingRecord.attachments, completionImagePaths);
     const finalPreCompletion = mergeList(existingRecord.pre_completion, preCompletionPaths);
     const finalAfterCompletion = mergeList(existingRecord.after_completion, afterCompletionPaths);
@@ -231,15 +330,15 @@ export async function POST(request, context) {
       after_completion: finalAfterCompletion,
     });
 
-    // === Update service_records
+    // === Update service_records (COMPLETED only)
     const updateRecordFields = {
-      status,
+      status: normalizedStatus,
       attachments: finalAttachments,
       pre_completion: finalPreCompletion,
       after_completion: finalAfterCompletion,
     };
 
-    // === Create service_reports only when engineer submits this form (not on video/PDF uploads)
+    // === Create service_reports when engineer completes this form
     try {
       const serviceDate = formData.get("service_date") || new Date().toISOString().split("T")[0];
 
@@ -296,7 +395,7 @@ export async function POST(request, context) {
       console.log("✅ service_reports inserted successfully | report id:", reportInsert.insertId);
 
       // Mark installation report flag when it's an installation submission
-      if (serviceType === "INSTALLATION" && status === "COMPLETED") {
+      if (serviceType === "INSTALLATION" && normalizedStatus === "COMPLETED") {
         const [instFlagUpdate] = await conn.execute(
           `UPDATE service_records SET installation_report = 'uploadFO' WHERE service_id = ?`,
           [serviceId]
@@ -318,8 +417,7 @@ export async function POST(request, context) {
       console.error("❌ Upsert to service_reports failed:", err);
     }
 
-    if (status === "COMPLETED") {
-      Object.assign(updateRecordFields, {
+    Object.assign(updateRecordFields, {
         completion_remark: completionRemark,
         completed_date: completedDate,
         ...(serviceRecordsHasCompletedAt
@@ -343,33 +441,26 @@ export async function POST(request, context) {
         customer_mobile: reportFields.customer_mobile,
       });
 
-      const keys = Object.keys(updateRecordFields);
-      const values = Object.values(updateRecordFields);
-      const setClause = keys.map((k) => `${k} = ?`).join(", ");
+    const keys = Object.keys(updateRecordFields);
+    const values = Object.values(updateRecordFields);
+    const setClause = keys.map((k) => `${k} = ?`).join(", ");
 
-      console.log("🛠️ Updating service_records with:", updateRecordFields);
+    console.log("🛠️ Updating service_records with:", updateRecordFields);
 
-      const [recordUpdate] = await conn.execute(
-        `UPDATE service_records SET ${setClause} WHERE service_id = ?`,
-        [...values, serviceId]
-      );
-      console.log("✅ service_records updated | Affected Rows:", recordUpdate.affectedRows);
+    const [recordUpdate] = await conn.execute(
+      `UPDATE service_records SET ${setClause} WHERE service_id = ?`,
+      [...values, serviceId],
+    );
+    console.log("✅ service_records updated | Affected Rows:", recordUpdate.affectedRows);
 
-      // Ensure status is explicitly set to COMPLETED
-      const [statusUpdate] = await conn.execute(
-        `UPDATE service_records SET status = 'COMPLETED' WHERE service_id = ?`,
-        [serviceId]
-      );
-      console.log("🔁 Explicit status update to COMPLETED | Affected Rows:", statusUpdate.affectedRows);
-    } else {
-      console.log("ℹ️ Status is not COMPLETED — updating status/images only");
-
-      const [recordUpdate] = await conn.execute(
-        `UPDATE service_records SET status = ?, attachments = ?, pre_completion = ?, after_completion = ? WHERE service_id = ?`,
-        [status, finalAttachments, finalPreCompletion, finalAfterCompletion, serviceId]
-      );
-      console.log("✅ service_records (status/images) updated | Affected Rows:", recordUpdate.affectedRows);
-    }
+    const [statusUpdate] = await conn.execute(
+      `UPDATE service_records SET status = 'COMPLETED' WHERE service_id = ?`,
+      [serviceId],
+    );
+    console.log(
+      "🔁 Explicit status update to COMPLETED | Affected Rows:",
+      statusUpdate.affectedRows,
+    );
 
     // === UPDATE neworder.installation_status if all serials installed
     try {
@@ -444,9 +535,9 @@ export async function POST(request, context) {
       console.log("ℹ️ No location data provided, skipping warranty_products update");
     }
 
-    // === Installation-specific insert
-    if (serviceType === "INSTALLATION") {
-      console.log("🚀 INSTALLATION detected — preparing installation_reports insert...");
+  // === Installation-specific insert (completed only)
+    if (installationLayout) {
+      console.log("🚀 Installation layout — preparing installation_reports insert...");
 
       let traineeNames = "";
       let traineeDepartments = "";
@@ -476,7 +567,7 @@ export async function POST(request, context) {
       const installValues = [
         serviceId,
         new Date().toISOString().split("T")[0],
-        status,
+        normalizedStatus,
         reportFields.defects_on_inspection,
         reportFields.engineer_remarks,
         traineeNames,
@@ -534,7 +625,6 @@ export async function POST(request, context) {
     }
 
     // === Email on completion (never fail the request: DB is already saved above)
-    if (status === "COMPLETED") {
       try {
         console.log("📧 Preparing completion email...");
 
@@ -601,7 +691,6 @@ export async function POST(request, context) {
           emailErr?.message || emailErr
         );
       }
-    }
 
     try {
       revalidatePath("/user-dashboard/view_service_reports");

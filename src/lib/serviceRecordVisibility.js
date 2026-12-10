@@ -1,5 +1,3 @@
-export const COMPLETED_VISIBLE_MS = 1 * 60 * 60 * 1000;
-
 function parseCompletedAtMs(value) {
   if (value == null || value === "") return null;
   if (value instanceof Date) {
@@ -21,13 +19,11 @@ function parseCompletedAtMs(value) {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-/** Hide COMPLETED records from engineer lists after 1 hour. */
-export function shouldShowServiceRecord(record, nowMs = Date.now()) {
+/** Hide COMPLETED records from engineer lists as soon as status is COMPLETED. */
+export function shouldShowServiceRecord(record) {
   const status = String(record?.status || "").trim().toUpperCase();
-  if (status !== "COMPLETED") return true;
-
-  const completedAtMs = parseCompletedAtMs(record?.completed_at);
-  if (completedAtMs == null) return false;
-
-  return nowMs - completedAtMs < COMPLETED_VISIBLE_MS;
+  if (status === "COMPLETED") return false;
+  return true;
 }
+
+export { parseCompletedAtMs };
