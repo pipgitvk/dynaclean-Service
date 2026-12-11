@@ -49,7 +49,13 @@ export default async function ViewServiceReportsPage() {
       FROM service_reports srp
       WHERE srp.service_id = sr.service_id
         AND srp.service_date IS NOT NULL
-    ) AS report_dates
+    ) AS report_dates,
+    EXISTS (
+      SELECT 1
+      FROM installation_reports ir
+      WHERE ir.service_id = sr.service_id
+        AND UPPER(TRIM(ir.status)) = 'COMPLETED'
+    ) AS has_completed_installation_report
   FROM service_records sr
   LEFT JOIN warranty_products wp ON sr.serial_number COLLATE utf8mb4_unicode_ci = wp.serial_number
   WHERE sr.assigned_to = ?

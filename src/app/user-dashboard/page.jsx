@@ -44,12 +44,22 @@ export default async function UserDashboardPage() {
     );
 
     const [statusRows] = await connection.execute(
-      `SELECT status, completed_at FROM service_records WHERE assigned_to = ?`,
+      `SELECT sr.status, sr.completed_at,
+        EXISTS (
+          SELECT 1
+          FROM installation_reports ir
+          WHERE ir.service_id = sr.service_id
+            AND UPPER(TRIM(ir.status)) = 'COMPLETED'
+        ) AS has_completed_installation_report
+       FROM service_records sr
+       WHERE sr.assigned_to = ?`,
       [username],
     );
 
     const plannedCount = statusRows.filter(
-      (row) => String(row.status || "").trim().toUpperCase() === "PLANNED",
+      (row) =>
+        String(row.status || "").trim().toUpperCase() === "PLANNED" &&
+        shouldShowServiceRecord(row),
     ).length;
 
     const completedCount = statusRows.filter(
