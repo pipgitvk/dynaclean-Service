@@ -71,6 +71,13 @@ export default async function ViewServiceReportsPage() {
       LIMIT 1
     ) AS incomplete_service_type,
     (
+      SELECT isr.pending_status
+      FROM incomplete_service_reports isr
+      WHERE isr.service_id = sr.service_id
+      ORDER BY isr.id DESC
+      LIMIT 1
+    ) AS latest_incomplete_pending_status,
+    (
       SELECT isr.engineer_status
       FROM incomplete_service_reports isr
       WHERE isr.service_id = sr.service_id

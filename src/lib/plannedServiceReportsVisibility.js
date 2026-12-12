@@ -14,10 +14,21 @@ export function hasInstallationReportFilled(record) {
   return v === 1 || v === true || v === "1";
 }
 
+/** Latest incomplete log is “requires the spares” — hide from planned engineer list. */
+export function isRequiresSparesOnPlannedList(row) {
+  const latestPending = String(row?.latest_incomplete_pending_status ?? "")
+    .trim()
+    .toUpperCase();
+  if (latestPending === "REQUIRES THE SPARES") return true;
+  const recordStatus = String(row?.status ?? "").trim().toUpperCase();
+  return recordStatus === "REQUIRES THE SPARES";
+}
+
 /** Engineer planned Service Reports page list. */
 export function shouldShowPlannedServiceReportRow(row) {
   if (!shouldShowServiceRecord(row)) return false;
   if (hasInstallationReportFilled(row)) return false;
+  if (isRequiresSparesOnPlannedList(row)) return false;
   if (!isEngineerServiceReportsListRow(row)) return false;
   return true;
 }
@@ -69,5 +80,6 @@ export function shouldCountDashboardPlannedRow(row) {
   if (status !== "PLANNED") return false;
   if (!shouldShowServiceRecord(row)) return false;
   if (hasInstallationReportFilled(row)) return false;
+  if (isRequiresSparesOnPlannedList(row)) return false;
   return true;
 }

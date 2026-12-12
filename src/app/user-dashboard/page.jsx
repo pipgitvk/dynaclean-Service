@@ -45,7 +45,14 @@ export default async function UserDashboardPage() {
       `SELECT sr.status, sr.service_type, sr.complaint_summary, sr.completed_at,
         EXISTS (
           SELECT 1 FROM installation_reports ir WHERE ir.service_id = sr.service_id
-        ) AS has_installation_report
+        ) AS has_installation_report,
+        (
+          SELECT isr.pending_status
+          FROM incomplete_service_reports isr
+          WHERE isr.service_id = sr.service_id
+          ORDER BY isr.id DESC
+          LIMIT 1
+        ) AS latest_incomplete_pending_status
        FROM service_records sr
        WHERE sr.assigned_to = ?`,
       [username],
