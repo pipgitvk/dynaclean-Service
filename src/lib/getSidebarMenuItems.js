@@ -10,12 +10,8 @@ const allMenuItems = [
     roles: ["HR", "HR_MANAGER", "ADMIN", "SUPERADMIN"],
     icon: "UserCheck",
   },
-  { path: "/user-dashboard/task-manager", name: "Task Manager", roles: ["ALL"], icon: "ClipboardList" },
   { path: "/user-dashboard/expenses", name: "Expense", roles: ["ALL"], icon: "DollarSign" },
-  { path: "/user-dashboard/view_service_reports", name: "Service History", roles: ["ALL"], icon: "BookOpen" },
-  { path: "/user-dashboard/order", name: "Order Process", roles: ["ALL"], icon: "ListOrdered" },
   { path: "/user-dashboard/warranty", name: "Product Console", roles: ["ADMIN", "HR_MANAGER"], icon: "ShieldCheck" },
-  { path: "/user-dashboard/quotations", name: "Quotation", roles: ["ALL"], icon: "FileSignature" },
   { path: "/user-dashboard/installation-videos", name: "Installation Videos", roles: ["ALL"], icon: "PlayCircle" },
   {
     path: "/user-dashboard/my-profile",

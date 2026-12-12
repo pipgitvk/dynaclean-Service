@@ -19,23 +19,10 @@ function parseCompletedAtMs(value) {
   return Number.isNaN(parsed) ? null : parsed;
 }
 
-function isDbTruthy(value) {
-  return value === true || value === 1 || value === "1";
-}
-
 /** Hide COMPLETED records from engineer lists as soon as status is COMPLETED. */
 export function shouldShowServiceRecord(record) {
   const status = String(record?.status || "").trim().toUpperCase();
   if (status === "COMPLETED") return false;
-
-  // PLANNED job with a completed installation report should not appear in engineer lists
-  if (
-    status === "PLANNED" &&
-    isDbTruthy(record?.has_completed_installation_report)
-  ) {
-    return false;
-  }
-
   return true;
 }
 

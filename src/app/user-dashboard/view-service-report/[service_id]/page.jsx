@@ -564,24 +564,30 @@ export default function ViewServiceReport({ params }) {
 
           {/* Checklist (Responsive) */}
           {!installationLayout && (
-            <div className="mb-6 p-4 border rounded-md bg-gray-50">
-              <h3 className="text-lg font-semibold mb-3">
-                CHECKLIST
+            <div className="checklist-table mb-6 p-4 border rounded-md bg-gray-50">
+              <h3 className="text-base font-bold mb-3 uppercase tracking-wide text-gray-900">
+                {SERVICE_SPARES_SECTION_LABEL}
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-2 text-sm">
-                {CHECKLIST_ITEMS.map((item, index) => (
-                  <div key={index} className="flex items-center">
+              {parseChecklistCsv(report?.checklist).length > 0 ? (
+                <ul className="mb-4 space-y-2 text-sm text-gray-800">
+                  {parseChecklistCsv(report?.checklist).map((item) => (
+                    <li key={item} className="flex items-start gap-2">
+                      <span className="text-green-700 font-semibold">✓</span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-2 text-sm">
+                {SERVICE_SPARES_ITEMS.map((item) => (
+                  <div key={item} className="flex items-start gap-2">
                     <input
                       type="checkbox"
-                      checked={
-                        report && report.checklist
-                          ? report.checklist.includes(item)
-                          : false
-                      }
+                      checked={isChecklistItemSelected(report?.checklist, item)}
                       readOnly
-                      className="mr-2 h-4 w-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500"
+                      className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500"
                     />
-                    <span className="text-gray-900">{item}</span>
+                    <span className="text-gray-900 leading-snug">{item}</span>
                   </div>
                 ))}
               </div>

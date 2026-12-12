@@ -3,10 +3,16 @@ import { revalidatePath } from "next/cache";
 import { getDbConnection } from "@/lib/db";
 import { ensureServiceRecordsCompletedAtColumn } from "@/lib/ensureServiceRecordsCompletedAt";
 import { ensureIncompleteServiceReportsTable } from "@/lib/ensureIncompleteServiceReportsTable";
+import { ensureServiceEngineerStatusColumnOnServiceRecords } from "@/lib/ensureServiceEngineerStatusColumn";
 import {
   isAllowedServiceSubmitStatus,
   normalizeServiceSubmitStatus,
 } from "@/lib/servicePendingStatus";
+import { resolveIncompleteReportType } from "@/lib/incompleteServiceReportType";
+import {
+  normalizeEngineerServiceStatus,
+  serviceEngineerStatusFlag,
+} from "@/lib/engineerServiceStatus";
 import { getISTDateTimeString } from "@/lib/istDateTime";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
@@ -141,8 +147,23 @@ export async function POST(request, context) {
     });
 
     // --- Report fields
+    const checklistRaw = String(formData.get("checklist") || "").trim();
+    const checklistItems = checklistRaw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (checklistItems.length < 1) {
+      return NextResponse.json(
+        {
+          status: "error",
+          message: "Please select at least one checklist item.",
+        },
+        { status: 400 },
+      );
+    }
+
     const reportFields = {
-      checklist: formData.get("checklist"),
+      checklist: checklistItems.join(","),
       replaced: formData.get("spare_replaced"),
       to_be_replaced: formData.get("spare_to_be_replaced"),
       nature_of_complaints: formData.get("nature_of_complaint"),
@@ -224,19 +245,49 @@ export async function POST(request, context) {
         .filter(Boolean)
         .join(",");
 
-    // === Incomplete: persist only in incomplete_service_reports
+    // === Incomplete: only incomplete_service_reports (+ files on disk). Do not touch service_records,
+    // service_reports, installation_reports, or mark the job COMPLETED.
     if (normalizedStatus !== "COMPLETED") {
+      const statusNoteEarly = String(formData.get("status_note") || "").trim();
+      if (!statusNoteEarly) {
+        return NextResponse.json(
+          {
+            status: "error",
+            message: "Note is required for this service status.",
+          },
+          { status: 400 },
+        );
+      }
       try {
         await ensureIncompleteServiceReportsTable(conn);
+        await ensureServiceEngineerStatusColumnOnServiceRecords(conn);
+        const [[serviceRow]] = await conn.execute(
+          `SELECT service_type, status, engineer_status, service_engineer_status
+           FROM service_records WHERE service_id = ?`,
+          [serviceId],
+        );
+        const serviceRecordStatus = String(serviceRow?.status || "")
+          .trim()
+          .toUpperCase();
+        const incompleteReportType = resolveIncompleteReportType(
+          serviceType || serviceRow?.service_type,
+          installationLayout,
+        );
         const serviceDate =
           formData.get("service_date") || new Date().toISOString().split("T")[0];
         const engineerNotes = formData.get("engineer_notes") || "";
+        const statusNote = String(formData.get("status_note") || "").trim();
         const incompleteAttachments = completionImagePaths.filter(Boolean).join(",");
 
         const [incompleteInsert] = await conn.execute(
           `INSERT INTO incomplete_service_reports (
             service_id,
+            service_type,
+            service_record_status,
             pending_status,
+            engineer_status,
+            service_engineer_status,
+            status_note,
             service_date,
             checklist,
             nature_of_complaint,
@@ -262,10 +313,17 @@ export async function POST(request, context) {
             latitude,
             longitude,
             location_address
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             serviceId,
+            incompleteReportType,
+            serviceRecordStatus || null,
             normalizedStatus,
+            normalizeEngineerServiceStatus(serviceRow?.engineer_status),
+            Number(serviceRow?.service_engineer_status) === 1
+              ? 1
+              : serviceEngineerStatusFlag(serviceRow?.engineer_status),
+            statusNote || null,
             serviceDate,
             reportFields.checklist,
             reportFields.nature_of_complaints,

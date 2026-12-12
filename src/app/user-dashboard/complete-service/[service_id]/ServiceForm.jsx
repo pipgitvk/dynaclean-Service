@@ -11,7 +11,44 @@ import { isInstallationReportLayout } from "@/utils/reportLayout";
 import {
   PENDING_STATUS_OPTIONS,
   pendingStatusFromStored,
+  isSparesRelatedStatus,
 } from "@/lib/servicePendingStatus";
+import {
+  SERVICE_SPARES_ITEMS,
+  SERVICE_SPARES_SECTION_LABEL,
+  isChecklistItemSelected,
+  parseChecklistCsv,
+} from "@/lib/serviceChecklistItems";
+import {
+  emptyNewReportFormFields,
+  formFieldsFromSparesSnapshot,
+  parseTraineesFromIncompleteJson,
+  sparePartsFromIncompleteSnapshot,
+} from "@/lib/incompleteSparesFormSnapshot";
+
+const STATUS_REQUIRES_SPARES = "REQUIRES_THE_SPARES";
+/** UI value → form `status` / incomplete `pending_status` = PENDING FOR SPARES */
+const CHOICE_PENDING_FOR_SPARES = "PENDING_FOR_SPARES";
+
+function isIncompleteCompletionChoice(choice) {
+  return (
+    choice === "NOT_COMPLETED" ||
+    choice === STATUS_REQUIRES_SPARES ||
+    choice === CHOICE_PENDING_FOR_SPARES
+  );
+}
+
+function needsStatusNoteForChoice(choice) {
+  return (
+    choice === "NOT_COMPLETED" ||
+    choice === STATUS_REQUIRES_SPARES ||
+    choice === CHOICE_PENDING_FOR_SPARES
+  );
+}
+
+const PENDING_REASON_OPTIONS = PENDING_STATUS_OPTIONS.filter(
+  (opt) => opt.value !== "REQUIRES THE SPARES",
+);
 
 const signaturePadBoxClass =
   "rounded-lg border-2 border-gray-300 bg-gray-50 p-3 mb-4 shadow-sm";
@@ -21,27 +58,6 @@ const signatureCanvasClass =
   "w-full h-[200px] touch-none cursor-crosshair block";
 const signatureSectionTitleClass =
   "text-base font-bold text-gray-900 mb-3";
-
-const CHECKLIST_ITEMS = [
-  "Voltage (V)",
-  "Condition of Motor",
-  "Check Squeegee blades / Adjust",
-  "Amperages (Amps)",
-  "Greasing Cleaned / Done",
-  "Condition of Handle",
-  "Switches Checked",
-  "Filters Cleaned / Checked",
-  "Condition of Wheels",
-  "Condition of Elec Cable",
-  "Condition of Belt",
-  "Check Oil / TOP UP Done",
-  "Fuse Checked",
-  "Condition of Coupling / Drive Disk",
-  "Check Battery Condition / Electrolyte",
-  "Condition of Carbon Brush",
-  "Condition of Rubber Brush",
-  "Check Brush Condition",
-];
 
 const FormInput = ({
   label,
@@ -84,24 +100,42 @@ const FormInput = ({
   </div>
 );
 
-export default function ServiceForm({ service }) {
-  const installationLayout =
+function resolveFormReportLayout(service) {
+  const incompleteType = String(service.incomplete_service_type || "")
+    .trim()
+    .toUpperCase();
+  if (incompleteType === "COMPLAINT") return false;
+  if (incompleteType === "INSTALLATION") return true;
+  return (
     isInstallationReportLayout(service.complaint_summary) ||
-    service.service_type === "INSTALLATION";
+    service.service_type === "INSTALLATION"
+  );
+}
+
+export default function ServiceForm({ service }) {
+  const installationLayout = resolveFormReportLayout(service);
   const isNewReport = Boolean(service.isNewReport);
+  const sparesIncompleteSnapshot = service.incomplete_spares_snapshot ?? null;
+  /** After spares incomplete save: status limited to Completed or Pending for spares. */
+  const hasSparesIncompleteOnFile =
+    isNewReport && Boolean(sparesIncompleteSnapshot);
   const isReportLocked = service.status === "COMPLETED" && !isNewReport;
   const storedStatusNorm = String(service.status || "")
     .trim()
     .toUpperCase();
   const [completionChoice, setCompletionChoice] = useState(() => {
-    if (isNewReport) return "";
+    if (isNewReport) {
+      return hasSparesIncompleteOnFile ? "COMPLETED" : STATUS_REQUIRES_SPARES;
+    }
     if (storedStatusNorm === "COMPLETED") return "COMPLETED";
+    if (isSparesRelatedStatus(storedStatusNorm)) return STATUS_REQUIRES_SPARES;
     if (storedStatusNorm) return "NOT_COMPLETED";
     return "";
   });
   const [pendingReason, setPendingReason] = useState(() =>
     pendingStatusFromStored(service.status),
   );
+  const [statusNote, setStatusNote] = useState("");
   const storedEngineerSign = isNewReport
     ? null
     : service.authorised_person_sign || service.authorized_person_sign;
@@ -137,12 +171,16 @@ export default function ServiceForm({ service }) {
   const [formData, setFormData] = useState({
     service_id: service.service_id,
     serial_number: service.serial_number,
-    status: isNewReport ? "SELECT" : service.status || "PENDING",
+    status: isNewReport
+      ? hasSparesIncompleteOnFile
+        ? "COMPLETED"
+        : "REQUIRES THE SPARES"
+      : service.status || "PENDING",
     completion_remark: isNewReport ? "" : service.completion_remark || "",
     completed_date: isNewReport
       ? dayjs().format("YYYY-MM-DD")
       : service.completed_date || dayjs().format("YYYY-MM-DD"),
-    checklist: isNewReport ? [] : service.checklist?.split(",") || [],
+    checklist: isNewReport ? [] : parseChecklistCsv(service.checklist),
     nature_of_complaint: isNewReport
       ? ""
       : service.nature_of_complaint || service.nature_of_complaints || "",
@@ -220,20 +258,54 @@ export default function ServiceForm({ service }) {
     };
   }, [completionChoice]);
 
+  const applyRequiresSparesSavedData = (
+    pendingStatus = "REQUIRES THE SPARES",
+  ) => {
+    setFormData((prev) =>
+      sparesIncompleteSnapshot
+        ? formFieldsFromSparesSnapshot(sparesIncompleteSnapshot, {
+            ...prev,
+            status: pendingStatus,
+          })
+        : { ...prev, status: pendingStatus },
+    );
+    if (!sparesIncompleteSnapshot) return;
+    setStatusNote(String(sparesIncompleteSnapshot.status_note ?? "").trim());
+    setTrainees(
+      parseTraineesFromIncompleteJson(sparesIncompleteSnapshot.trainees_json),
+    );
+    setSpareParts(sparePartsFromIncompleteSnapshot(sparesIncompleteSnapshot));
+  };
+
+  const resetFormForFreshCompleted = () => {
+    setFormData({
+      ...emptyNewReportFormFields(service),
+      status: "COMPLETED",
+      completed_date: dayjs().format("YYYY-MM-DD"),
+    });
+    setStatusNote("");
+    setTrainees([{ id: 1, name: "", designation: "", contact: "" }]);
+    setSpareParts([{ replaced: "", tobereplaced: "" }]);
+    setFiles({});
+    clearSignature("engineer");
+    clearSignature("customer");
+  };
+
   const handleCompletionChoiceChange = (e) => {
     const choice = e.target.value;
     setCompletionChoice(choice);
     if (choice === "COMPLETED") {
-      setFormData((prev) => ({
-        ...prev,
-        status: "COMPLETED",
-        completed_date: dayjs().format("YYYY-MM-DD"),
-      }));
+      resetFormForFreshCompleted();
     } else if (choice === "NOT_COMPLETED") {
       setFormData((prev) => ({
         ...prev,
         status: pendingReason,
       }));
+    } else if (choice === STATUS_REQUIRES_SPARES) {
+      applyRequiresSparesSavedData("REQUIRES THE SPARES");
+    } else if (choice === CHOICE_PENDING_FOR_SPARES) {
+      setPendingReason("PENDING FOR SPARES");
+      applyRequiresSparesSavedData("PENDING FOR SPARES");
     } else {
       setFormData((prev) => ({
         ...prev,
@@ -262,10 +334,10 @@ export default function ServiceForm({ service }) {
   const handleChecklistChange = (e) => {
     const { name, checked } = e.target;
     const item = name.replace("checklist_", "");
+    const current = parseChecklistCsv(formData.checklist);
     const newChecklist = checked
-      ? [...(formData.checklist || []), item]
-      : (formData.checklist || []).filter((i) => i !== item);
-
+      ? [...current, item]
+      : current.filter((i) => i !== item);
     setFormData((prevData) => ({
       ...prevData,
       checklist: newChecklist,
@@ -405,34 +477,41 @@ export default function ServiceForm({ service }) {
     event.preventDefault();
 
     if (!completionChoice) {
-      toast.error("Please select Completed or Not Completed");
+      toast.error("Please select a status");
       return;
     }
     if (completionChoice === "NOT_COMPLETED" && !pendingReason) {
       toast.error("Please select a pending reason");
       return;
     }
+    if (
+      needsStatusNoteForChoice(completionChoice) &&
+      !String(statusNote).trim()
+    ) {
+      toast.error("Please enter a note for this status");
+      return;
+    }
+    if (parseChecklistCsv(formData.checklist).length < 1) {
+      toast.error("Please tick at least one spares item");
+      return;
+    }
 
     setIsLoading(true);
 
     const data = new FormData();
+    const reportServiceDate =
+      formData.status === "COMPLETED"
+        ? formData.completed_date || dayjs().format("YYYY-MM-DD")
+        : dayjs().format("YYYY-MM-DD");
 
-    // ✅ Always append common fields
     data.append("service_id", formData.service_id);
     data.append("serial_number", formData.serial_number);
     data.append("status", formData.status);
     data.append("service_type", service.service_type || "");
     data.append("installation_layout", installationLayout ? "true" : "false");
-    // ✅ Service date used in reports (today by default; completed_date if completed)
-    const reportServiceDate =
-      formData.status === "COMPLETED"
-        ? (formData.completed_date || dayjs().format("YYYY-MM-DD"))
-        : dayjs().format("YYYY-MM-DD");
     data.append("service_date", reportServiceDate);
-    // ✅ Checklist
-    data.append("checklist", (formData.checklist || []).join(","));
+    data.append("checklist", parseChecklistCsv(formData.checklist).join(","));
 
-    // ✅ Spare parts
     data.append("spare_replaced", spareParts.map((p) => p.replaced).join(","));
     data.append(
       "spare_to_be_replaced",
@@ -468,6 +547,8 @@ export default function ServiceForm({ service }) {
     if (formData.status === "COMPLETED") {
       data.append("completion_remark", formData.completion_remark || "");
       data.append("completed_date", formData.completed_date || "");
+    } else {
+      data.append("status_note", statusNote.trim());
     }
 
     data.append(
@@ -538,7 +619,15 @@ export default function ServiceForm({ service }) {
         throw new Error(errMsg);
       }
       
-      // Generate PDF after successful save
+      if (
+        isIncompleteCompletionChoice(completionChoice)
+      ) {
+        setSubmitted(true);
+        router.push("/user-dashboard/view_service_reports");
+        return;
+      }
+
+      // Generate PDF after successful save (completed only)
       try {
         // Get signature data URLs
         let engineerSignatureData = null;
@@ -748,13 +837,39 @@ export default function ServiceForm({ service }) {
                 required
                 disabled={isReportLocked}
               >
-                {isNewReport && !isReportLocked ? (
-                  <option value="">Select</option>
-                ) : null}
-                <option value="COMPLETED">Completed</option>
-                <option value="NOT_COMPLETED">Not Completed</option>
+                {hasSparesIncompleteOnFile ? (
+                  <>
+                    <option value="COMPLETED">Completed</option>
+                    <option value={CHOICE_PENDING_FOR_SPARES}>
+                      Pending for spares
+                    </option>
+                  </>
+                ) : (
+                  <>
+                    {isNewReport && !isReportLocked ? (
+                      <option value="">Select</option>
+                    ) : null}
+                    <option value="COMPLETED">Completed</option>
+                    <option value="NOT_COMPLETED">Not Completed</option>
+                    <option value={STATUS_REQUIRES_SPARES}>
+                      Requires the spares
+                    </option>
+                  </>
+                )}
               </select>
             </div>
+            {hasSparesIncompleteOnFile ? (
+              <p className="text-xs text-gray-600">
+                Spares are already on file. Update pending for spares or complete
+                the service.
+              </p>
+            ) : null}
+            {completionChoice === STATUS_REQUIRES_SPARES ? (
+              <p className="text-xs text-gray-600">
+                Saved as incomplete; service record stays open until spares are
+                arranged.
+              </p>
+            ) : null}
             {completionChoice === "NOT_COMPLETED" && (
               <div>
                 <label className="block mb-1 font-medium text-sm">
@@ -768,7 +883,7 @@ export default function ServiceForm({ service }) {
                   required
                   disabled={isReportLocked}
                 >
-                  {PENDING_STATUS_OPTIONS.map((opt) => (
+                  {PENDING_REASON_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
@@ -780,10 +895,31 @@ export default function ServiceForm({ service }) {
                 </p>
               </div>
             )}
+            {needsStatusNoteForChoice(completionChoice) ? (
+              <div>
+                <label
+                  htmlFor="status_note"
+                  className="block mb-1 font-medium text-sm"
+                >
+                  Note
+                </label>
+                <textarea
+                  id="status_note"
+                  name="status_note"
+                  rows={3}
+                  required
+                  className="border p-2 w-full rounded text-sm"
+                  placeholder="Add details for this status…"
+                  value={statusNote}
+                  onChange={(e) => setStatusNote(e.target.value)}
+                  disabled={isReportLocked}
+                />
+              </div>
+            ) : null}
           </div>
 
           {/* Location Section */}
-          {service.service_type === "INSTALLATION" ? (
+          {installationLayout ? (
             <>
               <div className="p-4 border rounded-md bg-blue-50">
               <h3 className="text-lg font-semibold mb-3 text-sm">📍 SERVICE LOCATION</h3>
@@ -896,7 +1032,7 @@ export default function ServiceForm({ service }) {
               />
             </>
           ) : null}
-          {completionChoice === "NOT_COMPLETED" ? (
+          {isIncompleteCompletionChoice(completionChoice) ? (
             <FileUploader
               label="Upload Service Images"
               name="completion_images"
@@ -904,24 +1040,43 @@ export default function ServiceForm({ service }) {
             />
           ) : null}
           <div className="mb-6 p-4 border rounded-md bg-gray-50">
-            <h3 className="text-lg font-semibold mb-3 text-sm">
-              CHECKLIST
+            <h3 className="text-base font-bold text-gray-900 mb-3 uppercase tracking-wide">
+              {SERVICE_SPARES_SECTION_LABEL}
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2">
-              {CHECKLIST_ITEMS.map((item, index) => (
+            {parseChecklistCsv(formData.checklist).length > 0 ? (
+              <ul className="mb-4 space-y-2 rounded-md border border-gray-200 bg-white p-3 text-sm text-gray-800">
+                {parseChecklistCsv(formData.checklist).map((item) => (
+                  <li key={item} className="flex items-start gap-2">
+                    <span
+                      className="mt-0.5 shrink-0 text-green-700 font-semibold"
+                      aria-hidden
+                    >
+                      ✓
+                    </span>
+                    <span className="leading-snug">{item}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mb-3 text-sm text-gray-500">
+                Select at least one item below.
+              </p>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2">
+              {SERVICE_SPARES_ITEMS.map((item) => (
                 <label
-                  key={index}
-                  className="flex items-center text-sm text-gray-700"
+                  key={item}
+                  className="flex items-start gap-2 text-sm text-gray-700 leading-snug"
                 >
                   <input
                     type="checkbox"
                     name={`checklist_${item}`}
-                    checked={formData.checklist?.includes(item)}
+                    checked={isChecklistItemSelected(formData.checklist, item)}
                     onChange={handleChecklistChange}
                     disabled={isReportLocked}
-                    className="mr-2 h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+                    className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
                   />
-                  {item}
+                  <span>{item}</span>
                 </label>
               ))}
             </div>

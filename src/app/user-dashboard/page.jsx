@@ -2,13 +2,11 @@
 import { cookies } from "next/headers";
 import { jwtVerify } from "jose";
 import { getDbConnection } from "@/lib/db";
-import UpcomingTasks from "@/components/task/UpcomingTasks";
 import AttendanceTracker from "@/components/AttendanceTracker";
 import ProfilePicUploader from "./ProfilePicUploader";
 import InfoBox from "@/components/InfoBox";
 import { ensureServiceRecordsCompletedAtColumn } from "@/lib/ensureServiceRecordsCompletedAt";
-import { shouldShowServiceRecord } from "@/lib/serviceRecordVisibility";
-
+import { shouldCountDashboardPlannedRow } from "@/lib/plannedServiceReportsVisibility";
 const JWT_SECRET = process.env.JWT_SECRET || "your-secret";
 
 export default async function UserDashboardPage() {
@@ -44,45 +42,18 @@ export default async function UserDashboardPage() {
     );
 
     const [statusRows] = await connection.execute(
-      `SELECT sr.status, sr.completed_at,
+      `SELECT sr.status, sr.service_type, sr.complaint_summary, sr.completed_at,
         EXISTS (
-          SELECT 1
-          FROM installation_reports ir
-          WHERE ir.service_id = sr.service_id
-            AND UPPER(TRIM(ir.status)) = 'COMPLETED'
-        ) AS has_completed_installation_report
+          SELECT 1 FROM installation_reports ir WHERE ir.service_id = sr.service_id
+        ) AS has_installation_report
        FROM service_records sr
        WHERE sr.assigned_to = ?`,
       [username],
     );
 
-    const plannedCount = statusRows.filter(
-      (row) =>
-        String(row.status || "").trim().toUpperCase() === "PLANNED" &&
-        shouldShowServiceRecord(row),
+    const totalPlannedCount = statusRows.filter((row) =>
+      shouldCountDashboardPlannedRow(row),
     ).length;
-
-    const completedCount = statusRows.filter(
-      (row) =>
-        String(row.status || "").trim().toUpperCase() === "COMPLETED" &&
-        shouldShowServiceRecord(row),
-    ).length;
-
-    const [nrows] = await connection.execute(
-      `
-  SELECT
-    SUM(status = 'PENDING FOR SPARES') AS pending_spares_count,
-    SUM(status = 'PENDING') AS pending_count,
-    SUM(status = 'WORKED') AS worked_count
-  FROM service_records
-  WHERE assigned_to = ?
-  `,
-      [username]
-    );
-
-    const pendingSparesCount = Number(nrows[0]?.pending_spares_count ?? 0);
-    const pendingCount = Number(nrows[0]?.pending_count ?? 0);
-    const workedCount = Number(nrows[0]?.worked_count ?? 0);
 
     const user = rows[0];
 
@@ -100,10 +71,14 @@ export default async function UserDashboardPage() {
               Welcome, <span className="text-green-700">{user.username}</span>
             </h1>
             <p className="text-sm font-medium text-gray-500">
-              Role:{" "}
+              Designation:{" "}
               <span className="text-gray-700">
-                {user.userRole === "HR" ? "HR Executive" : user.userRole}
+                {user.userRole === "HR" ? "HR Executive" : user.userRole || "—"}
               </span>
+            </p>
+            <p className="text-sm font-medium text-gray-500">
+              Employee ID:{" "}
+              <span className="text-gray-700">{user.empId || "—"}</span>
             </p>
           </div>
           <div className="flex justify-center md:justify-end">
@@ -111,44 +86,18 @@ export default async function UserDashboardPage() {
           </div>
         </div>
 
-        {/* Stats Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 md:gap-4">
+        {/* Stats — total planned only */}
+        <div className="w-full max-w-lg mr-auto px-1">
           <InfoBox
-            title="Completed"
-            number={completedCount}
-            url="/user-dashboard/view_service_reports?status=COMPLETED"
-            bgColor="#10b981"
-          />
-          <InfoBox
-            title="Pending"
-            number={pendingCount}
-            url="/user-dashboard/view_service_reports?status=PENDING"
-            bgColor="#ef4444"
-          />
-          <InfoBox
-            title="PENDING FOR SPARES"
-            number={pendingSparesCount}
-            url="/user-dashboard/view_service_reports?status=PENDING FOR SPARES"
-            bgColor="#e08719"
-          />
-          <InfoBox
-            title="Worked"
-            number={workedCount}
-            url="/user-dashboard/view_service_reports?status=WORKED"
-            bgColor="#f59e0b"
-          />
-          <InfoBox
-            title="Planned"
-            number={plannedCount}
+            featured
+            title="Upcoming Planned"
+            titleLine2="Installation & Complaint"
+            number={totalPlannedCount}
             url="/user-dashboard/view_service_reports?status=PLANNED"
             bgColor="#0ea5e9"
           />
         </div>
 
-        {/* Tasks Section */}
-        <div className="bg-white rounded-xl shadow-md p-4 md:p-6">
-          <UpcomingTasks leadSource={username} />
-        </div>
       </div>
     );
   } catch (error) {

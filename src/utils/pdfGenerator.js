@@ -43,7 +43,7 @@ const formatDate = (dateString) => {
 // Generate HTML template for the service report
 const generateHTMLTemplate = (reportData, productData, assetOptions = {}) => {
   const logoUrl = assetOptions.logoUrl || '/images/logo.png';
-  const checklistArray = reportData.checklist ? reportData.checklist.split(',') : [];
+  const checklistArray = parseChecklistCsv(reportData.checklist);
 
   // Parse spare parts data
   let sparePartsData = [];
@@ -144,9 +144,9 @@ const generateHTMLTemplate = (reportData, productData, assetOptions = {}) => {
             </table>
 
             <div class="service-group">
-                <h3><strong>CHECKLIST</strong></h3>
+                <h3><strong>${SERVICE_SPARES_SECTION_LABEL}</strong></h3>
                 <div class="checkbox-group">
-                    ${CHECKLIST_ITEMS.map(item => `
+                    ${SERVICE_SPARES_ITEMS.map(item => `
                         <div class="checkbox-item">
                             <input type="checkbox" ${checklistArray.includes(item) ? 'checked' : ''} disabled>
                             <span>${item}</span>
@@ -276,9 +276,7 @@ const generateInstallationHTMLTemplate = (
   const contactPerson =
     productData?.contact_person || productData?.site_person || "";
   const rate = reportData.service_rate || installData?.service_rating || "";
-  const checklistArray = reportData.checklist
-    ? String(reportData.checklist).split(",").map((s) => s.trim()).filter(Boolean)
-    : [];
+  const checklistArray = parseChecklistCsv(reportData.checklist);
 
   const traineeRows =
     trainees && trainees.length > 0
@@ -405,9 +403,9 @@ const generateInstallationHTMLTemplate = (
             </table>
 
             <div class="service-group">
-                <h3><strong>CHECKLIST</strong></h3>
+                <h3><strong>${SERVICE_SPARES_SECTION_LABEL}</strong></h3>
                 <div class="checkbox-group">
-                    ${CHECKLIST_ITEMS.map(item => `
+                    ${SERVICE_SPARES_ITEMS.map(item => `
                         <div class="checkbox-item">
                             <input type="checkbox" ${checklistArray.includes(item) ? 'checked' : ''} disabled>
                             <span>${item}</span>

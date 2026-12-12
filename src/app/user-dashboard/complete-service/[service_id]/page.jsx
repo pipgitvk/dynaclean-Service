@@ -6,6 +6,8 @@ import ServiceForm from "./ServiceForm";
 import PdfDownloadButton from "./PdfDownloadButton";
 import UpdateReportButton from "@/components/UpdateReportButton";
 import { getCompletionFileSrc } from "@/utils/signatureUrl";
+import { ensureIncompleteServiceReportsTable } from "@/lib/ensureIncompleteServiceReportsTable";
+import { mapIncompleteRowToSparesSnapshot } from "@/lib/incompleteSparesFormSnapshot";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +20,41 @@ export default async function CompleteServicePage({ params }) {
     "SELECT * FROM service_records WHERE service_id = ?",
     [serviceId],
   );
+
+  let incompleteServiceType = null;
+  let incompleteSparesSnapshot = null;
+  try {
+    await ensureIncompleteServiceReportsTable(conn);
+    const [[incompleteRow]] = await conn.execute(
+      `SELECT service_type
+       FROM incomplete_service_reports
+       WHERE service_id = ? ORDER BY id DESC LIMIT 1`,
+      [serviceId],
+    );
+    incompleteServiceType = incompleteRow?.service_type ?? null;
+
+    const [[sparesRow]] = await conn.execute(
+      `SELECT
+         checklist, nature_of_complaint, observation, action_taken,
+         engineer_notes, engineer_remarks, spare_replaced, spare_to_be_replaced,
+         trainees_json, defects_on_inspection, service_rating, customer_feedback,
+         status_note, authorized_person_name, authorized_person_designation,
+         authorized_person_mobile, customer_name, customer_designation, customer_mobile,
+         latitude, longitude, location_address
+       FROM incomplete_service_reports
+       WHERE service_id = ?
+         AND UPPER(TRIM(pending_status)) IN (
+           'REQUIRES THE SPARES',
+           'PENDING FOR SPARES'
+         )
+       ORDER BY id DESC
+       LIMIT 1`,
+      [serviceId],
+    );
+    incompleteSparesSnapshot = mapIncompleteRowToSparesSnapshot(sparesRow);
+  } catch {
+    // Table may not exist on older DBs until first incomplete save / migration.
+  }
 
   const [[product]] = await conn.execute(
     "SELECT * FROM warranty_products WHERE serial_number = ?",
@@ -41,6 +78,8 @@ export default async function CompleteServicePage({ params }) {
     product,
     warrantyExpiry,
     isNewReport,
+    incomplete_service_type: incompleteServiceType,
+    incomplete_spares_snapshot: incompleteSparesSnapshot,
   };
 
   return (
