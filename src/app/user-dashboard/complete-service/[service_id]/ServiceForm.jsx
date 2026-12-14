@@ -499,14 +499,23 @@ export default function ServiceForm({ service }) {
     setIsLoading(true);
 
     const data = new FormData();
-    const reportServiceDate =
-      formData.status === "COMPLETED"
-        ? formData.completed_date || dayjs().format("YYYY-MM-DD")
-        : dayjs().format("YYYY-MM-DD");
+    const isCompletedSubmit = completionChoice === "COMPLETED";
+    const reportServiceDate = isCompletedSubmit
+      ? formData.completed_date || dayjs().format("YYYY-MM-DD")
+      : dayjs().format("YYYY-MM-DD");
+    const submitStatus = isCompletedSubmit
+      ? "COMPLETED"
+      : completionChoice === "NOT_COMPLETED"
+        ? pendingReason
+        : completionChoice === STATUS_REQUIRES_SPARES
+          ? "REQUIRES THE SPARES"
+          : completionChoice === CHOICE_PENDING_FOR_SPARES
+            ? "PENDING FOR SPARES"
+            : formData.status;
 
     data.append("service_id", formData.service_id);
     data.append("serial_number", formData.serial_number);
-    data.append("status", formData.status);
+    data.append("status", submitStatus);
     data.append("service_type", service.service_type || "");
     data.append("installation_layout", installationLayout ? "true" : "false");
     data.append("service_date", reportServiceDate);
@@ -544,7 +553,7 @@ export default function ServiceForm({ service }) {
       });
     });
 
-    if (formData.status === "COMPLETED") {
+    if (isCompletedSubmit) {
       data.append("completion_remark", formData.completion_remark || "");
       data.append("completed_date", formData.completed_date || "");
     } else {
@@ -583,56 +592,13 @@ export default function ServiceForm({ service }) {
       data.append("customer_sign", customerSignaturePadRef.current.toDataURL());
     }
 
-    // 🔎 Debug log
-    console.log("🚀 Submitting form with data:");
-    for (let [key, value] of data.entries()) {
-      if (value instanceof File) {
-        console.log(`${key}: [File] ${value.name}, size: ${value.size}`);
-      } else {
-        console.log(`${key}: ${value}`);
-      }
-    }
-
-    try {
-      const response = await fetch(
-        `/api/complete-service/${service.service_id}/action`,
-        {
-          method: "POST",
-          body: data,
-        }
-      );
-
-      if (!response.ok) {
-        const raw = await response.text();
-        let errMsg = `Could not save (HTTP ${response.status}).`;
-        try {
-          const errData = JSON.parse(raw);
-          if (errData?.message) errMsg = errData.message;
-        } catch (_) {
-          if (response.status === 413) {
-            errMsg =
-              "Upload too large. Use fewer/smaller photos or ask IT to raise nginx client_max_body_size.";
-          } else if (raw && raw.length < 300 && !raw.trim().startsWith("<")) {
-            errMsg = raw.trim();
-          }
-        }
-        throw new Error(errMsg);
-      }
-      
-      if (
-        isIncompleteCompletionChoice(completionChoice)
-      ) {
-        setSubmitted(true);
-        router.push("/user-dashboard/view_service_reports");
-        return;
-      }
-
-      // Generate PDF after successful save (completed only)
+    // Build PDF while the Save click is still “active” (avoids blocked downloads after long API calls).
+    let completedReportPdf = null;
+    let completedReportFilename = null;
+    if (isCompletedSubmit) {
       try {
-        // Get signature data URLs
         let engineerSignatureData = null;
         let customerSignatureData = null;
-        
         if (
           engineerSignaturePadRef.current &&
           !engineerSignaturePadRef.current.isEmpty()
@@ -645,17 +611,17 @@ export default function ServiceForm({ service }) {
         ) {
           customerSignatureData = customerSignaturePadRef.current.toDataURL();
         }
-        
+
         const pdfData = {
           service_id: formData.service_id,
           serial_number: formData.serial_number,
-          status: formData.status,
+          status: "COMPLETED",
           complaint_date: reportServiceDate,
           complaint_number: service.complaint_number,
           service_type: service.service_type,
           reg_date: service.reg_date,
           completed_date: formData.completed_date,
-          checklist: (formData.checklist || []).join(","),
+          checklist: parseChecklistCsv(formData.checklist).join(","),
           nature_of_complaints: formData.nature_of_complaint,
           observation: formData.observation,
           action_taken: formData.action_taken,
@@ -695,7 +661,7 @@ export default function ServiceForm({ service }) {
         };
 
         const pdfInstallationLayout = isInstallationReportLayout(
-          service.complaint_summary || formData.complaint_summary
+          service.complaint_summary || formData.complaint_summary,
         );
         let installData = null;
         if (pdfInstallationLayout) {
@@ -713,46 +679,76 @@ export default function ServiceForm({ service }) {
           };
         }
 
-        console.log("🔍 PDF Data Debug:", {
+        completedReportPdf = await generateServiceReportPDF(
           pdfData,
           productData,
           installData,
           trainees,
-          checklist: formData.checklist,
-          service_rating: formData.service_rating,
-          hasEngineerSignature: !!engineerSignatureData,
-          hasCustomerSignature: !!customerSignatureData,
-          engineerSignatureLength: engineerSignatureData?.length,
-          customerSignatureLength: customerSignatureData?.length,
-        });
-
-        const pdf = await generateServiceReportPDF(
-          pdfData,
-          productData,
-          installData,
-          trainees,
-          { isInstallationLayout: pdfInstallationLayout }
+          { isInstallationLayout: pdfInstallationLayout },
         );
-        const filename = pdfInstallationLayout
+        completedReportFilename = pdfInstallationLayout
           ? `Installation_Report_${formData.service_id}_${dayjs().format("YYYY-MM-DD")}.pdf`
           : `Service_Report_${formData.service_id}_${dayjs().format("YYYY-MM-DD")}.pdf`;
-        
-        // Save PDF to server
-        const pdfBlob = pdf.output('blob');
-        const pdfFormData = new FormData();
-        pdfFormData.append('pdf', pdfBlob, filename);
-        pdfFormData.append('service_id', formData.service_id);
+      } catch (pdfPrepError) {
+        console.error("❌ PDF prepare error:", pdfPrepError);
+        toast.error(
+          pdfPrepError?.message
+            ? `Report PDF failed: ${pdfPrepError.message}`
+            : "Report PDF could not be generated.",
+        );
+      }
 
-        // await fetch('/api/save-pdf', {
-        //   method: 'POST',
-        //   body: pdfFormData,
-        // });
+      if (completedReportPdf && completedReportFilename) {
+        downloadPDF(completedReportPdf, completedReportFilename);
+      }
+    }
 
-        // Download PDF to user
-        downloadPDF(pdf, filename);
-      } catch (pdfError) {
-        console.error("❌ PDF generation error:", pdfError);
-        // Don't fail the entire submission if PDF generation fails
+    try {
+      const response = await fetch(
+        `/api/complete-service/${service.service_id}/action`,
+        {
+          method: "POST",
+          body: data,
+        }
+      );
+
+      if (!response.ok) {
+        const raw = await response.text();
+        let errMsg = `Could not save (HTTP ${response.status}).`;
+        try {
+          const errData = JSON.parse(raw);
+          if (errData?.message) errMsg = errData.message;
+        } catch (_) {
+          if (response.status === 413) {
+            errMsg =
+              "Upload too large. Use fewer/smaller photos or ask IT to raise nginx client_max_body_size.";
+          } else if (raw && raw.length < 300 && !raw.trim().startsWith("<")) {
+            errMsg = raw.trim();
+          }
+        }
+        throw new Error(errMsg);
+      }
+      
+      if (isIncompleteCompletionChoice(completionChoice)) {
+        setSubmitted(true);
+        router.push("/user-dashboard/view_service_reports");
+        return;
+      }
+
+      if (!isCompletedSubmit) {
+        setSubmitted(true);
+        router.push("/user-dashboard/view_service_reports");
+        return;
+      }
+
+      if (completedReportPdf && completedReportFilename) {
+        toast.success("Service saved. Report PDF downloaded.");
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      } else {
+        toast.error(
+          "Service saved, but the report PDF could not be generated. Open the report from Service Reports to download.",
+        );
+        await new Promise((resolve) => setTimeout(resolve, 800));
       }
 
       setSubmitted(true);
@@ -761,7 +757,13 @@ export default function ServiceForm({ service }) {
       console.error("❌ Submission error:", error);
       const msg =
         error?.message || "Failed to save service record. Please try again.";
-      alert(msg);
+      if (isCompletedSubmit && completedReportPdf && completedReportFilename) {
+        alert(
+          `${msg}\n\nThe report PDF was already downloaded to your device.`,
+        );
+      } else {
+        alert(msg);
+      }
     } finally {
       setIsLoading(false);
     }

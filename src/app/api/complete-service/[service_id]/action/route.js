@@ -58,6 +58,71 @@ const sanitizeFileName = (name = "") => {
   return safe || `file-${Date.now()}.bin`;
 };
 
+/** Email must never block save response or client PDF download. */
+function queueCompletionEmail({ serviceId, customerData, completionRemark, completedDate }) {
+  if (!customerData?.email && !customerData?.site_email) return;
+  if (
+    !process.env.SMTP_HOST?.trim() ||
+    !process.env.SMTP_USER?.trim() ||
+    !process.env.SMTP_PASS?.trim()
+  ) {
+    console.log("⚠️ SMTP not configured, skipping completion email");
+    return;
+  }
+
+  void (async () => {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port: +process.env.SMTP_PORT,
+        secure: false,
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASS,
+        },
+      });
+
+      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
+      const feedbackLink = `${baseUrl}/feedback/${serviceId}`;
+
+      await transporter.sendMail({
+        from: `"Dynaclean Industries" <${process.env.SMTP_USER}>`,
+        to: [customerData.email, customerData.site_email].filter(Boolean).join(","),
+        cc: "service@dynacleanindustries.com",
+        subject: `Service Request Completed with Service ID: ${serviceId}`,
+        html: `
+            <h2>Service Request Completed</h2>
+            <p>Dear Customer, your service has been completed successfully.</p>
+            <ul>
+              <li><strong>Service ID:</strong> ${serviceId}</li>
+              <li><strong>Serial Number:</strong> ${customerData.serial_number}</li>
+              <li><strong>Location:</strong> ${customerData.installed_address}</li>
+              <li><strong>Completion Remark:</strong> ${completionRemark}</li>
+              <li><strong>Completed On:</strong> ${completedDate}</li>
+            </ul>
+            <div style="margin-top: 20px; padding: 15px; background-color: #f0f8ff; border-left: 4px solid #007bff;">
+              <h3 style="color: #007bff; margin-top: 0;">Share Your Feedback</h3>
+              <p>We would love to hear about your experience with our service. Please take a moment to share your feedback:</p>
+              <a href="${feedbackLink}" style="display: inline-block; background-color: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; margin-top: 10px;">
+                Submit Feedback
+              </a>
+              <p style="font-size: 12px; color: #666; margin-top: 10px;">
+                Or copy this link: ${feedbackLink}
+              </p>
+            </div>
+          `,
+      });
+
+      console.log("✅ Completion email sent");
+    } catch (emailErr) {
+      console.error(
+        "❌ Completion email failed (service record was already saved):",
+        emailErr?.message || emailErr,
+      );
+    }
+  })();
+}
+
 export async function POST(request, context) {
   const { params } = await context;
   const serviceId = (await params).service_id;
@@ -682,73 +747,27 @@ export async function POST(request, context) {
       }
     }
 
-    // === Email on completion (never fail the request: DB is already saved above)
-      try {
-        console.log("📧 Preparing completion email...");
-
-        const [[customerData]] = await conn.execute(
-          `SELECT T1.serial_number, T2.email, T2.installed_address,T2.site_email,T2.site_contact,T2.site_person
+    try {
+      const [[customerData]] = await conn.execute(
+        `SELECT T1.serial_number, T2.email, T2.installed_address, T2.site_email, T2.site_contact, T2.site_person
          FROM service_records T1
-         LEFT JOIN warranty_products T2 
+         LEFT JOIN warranty_products T2
            ON T1.serial_number COLLATE utf8mb4_unicode_ci = T2.serial_number COLLATE utf8mb4_unicode_ci
          WHERE T1.service_id = ?`,
-          [serviceId]
-        );
-
-        console.log("📨 Customer data for email:", customerData);
-
-        if (customerData?.email || customerData?.site_email) {
-          const transporter = nodemailer.createTransport({
-            host: process.env.SMTP_HOST,
-            port: +process.env.SMTP_PORT,
-            secure: false,
-            auth: {
-              user: process.env.SMTP_USER,
-              pass: process.env.SMTP_PASS,
-            },
-          });
-
-          const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
-          const feedbackLink = `${baseUrl}/feedback/${serviceId}`;
-
-          await transporter.sendMail({
-            from: `"Dynaclean Industries" <${process.env.SMTP_USER}>`,
-            to: [customerData.email, customerData.site_email].filter(Boolean).join(","),
-            cc: "service@dynacleanindustries.com",
-            subject: `Service Request Completed with Service ID: ${serviceId}`,
-            html: `
-            <h2>Service Request Completed</h2>
-            <p>Dear Customer, your service has been completed successfully.</p>
-            <ul>
-              <li><strong>Service ID:</strong> ${serviceId}</li>
-              <li><strong>Serial Number:</strong> ${customerData.serial_number}</li>
-              <li><strong>Location:</strong> ${customerData.installed_address}</li>
-              <li><strong>Completion Remark:</strong> ${completionRemark}</li>
-              <li><strong>Completed On:</strong> ${completedDate}</li>
-            </ul>
-            <div style="margin-top: 20px; padding: 15px; background-color: #f0f8ff; border-left: 4px solid #007bff;">
-              <h3 style="color: #007bff; margin-top: 0;">Share Your Feedback</h3>
-              <p>We would love to hear about your experience with our service. Please take a moment to share your feedback:</p>
-              <a href="${feedbackLink}" style="display: inline-block; background-color: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; margin-top: 10px;">
-                Submit Feedback
-              </a>
-              <p style="font-size: 12px; color: #666; margin-top: 10px;">
-                Or copy this link: ${feedbackLink}
-              </p>
-            </div>
-          `,
-          });
-
-          console.log("✅ Completion email sent");
-        } else {
-          console.log("⚠️ No customer email found, skipping email");
-        }
-      } catch (emailErr) {
-        console.error(
-          "❌ Completion email failed (service record was already saved):",
-          emailErr?.message || emailErr
-        );
-      }
+        [serviceId],
+      );
+      queueCompletionEmail({
+        serviceId,
+        customerData,
+        completionRemark,
+        completedDate,
+      });
+    } catch (emailPrepErr) {
+      console.warn(
+        "[complete-service] could not queue completion email:",
+        emailPrepErr?.message || emailPrepErr,
+      );
+    }
 
     try {
       revalidatePath("/user-dashboard/view_service_reports");

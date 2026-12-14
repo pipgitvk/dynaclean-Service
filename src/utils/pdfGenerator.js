@@ -7,27 +7,11 @@ import {
   getPdfSignatureOrigin,
   signatureSrcForInstallationPdf,
 } from '@/utils/pdfCloudinaryAssets';
-
-const CHECKLIST_ITEMS = [
-  "Voltage (V)",
-  "Condition of Motor",
-  "Check Squeegee blades / Adjust",
-  "Amperages (Amps)",
-  "Greasing Cleaned / Done",
-  "Condition of Handle",
-  "Switches Checked",
-  "Filters Cleaned / Checked",
-  "Condition of Wheels",
-  "Condition of Elec Cable",
-  "Condition of Belt",
-  "Check Oil / TOP UP Done",
-  "Fuse Checked",
-  "Condition of Coupling / Drive Disk",
-  "Check Battery Condition / Electrolyte",
-  "Condition of Carbon Brush",
-  "Condition of Rubber Brush",
-  "Check Brush Condition",
-];
+import {
+  parseChecklistCsv,
+  SERVICE_SPARES_ITEMS,
+  SERVICE_SPARES_SECTION_LABEL,
+} from '@/lib/serviceChecklistItems';
 
 // Helper function to format dates
 const formatDate = (dateString) => {
@@ -604,5 +588,23 @@ export const generateServiceReportPDF = async (
 };
 
 export const downloadPDF = (pdf, filename) => {
-  pdf.save(filename || 'service-report.pdf');
+  const name = filename || "service-report.pdf";
+  try {
+    if (typeof pdf.save === "function") {
+      pdf.save(name);
+      return;
+    }
+  } catch {
+    /* fall through to blob download */
+  }
+  const blob = pdf.output("blob");
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 };  
