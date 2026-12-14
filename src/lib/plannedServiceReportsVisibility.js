@@ -6,7 +6,39 @@ import {
   normalizeRescheduleApprovalStatus,
   RESCHEDULE_APPROVAL_REJECTED,
 } from "@/lib/rescheduleApprovalStatus";
+import { getISTCalendarDate } from "@/lib/istDateTime";
 import { shouldShowServiceRecord } from "@/lib/serviceRecordVisibility";
+
+/** Show planned rows from 24h before planned_date (IST day start) onward. */
+export const PLANNED_LIST_VISIBILITY_LEAD_MS = 24 * 60 * 60 * 1000;
+
+/** Planned date at 00:00 IST as epoch ms, or null if missing/invalid. */
+export function parsePlannedDateStartInstantMs(plannedDate) {
+  if (plannedDate == null || plannedDate === "") return null;
+
+  let ymd = null;
+  if (plannedDate instanceof Date && !Number.isNaN(plannedDate.getTime())) {
+    ymd = getISTCalendarDate(plannedDate);
+  } else {
+    const s = String(plannedDate).trim();
+    const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (m) ymd = m[1];
+    else {
+      const d = new Date(plannedDate);
+      if (Number.isNaN(d.getTime())) return null;
+      ymd = getISTCalendarDate(d);
+    }
+  }
+
+  const start = new Date(`${ymd}T00:00:00+05:30`);
+  return Number.isNaN(start.getTime()) ? null : start.getTime();
+}
+
+export function isWithinPlannedListVisibilityWindow(row, now = new Date()) {
+  const plannedStartMs = parsePlannedDateStartInstantMs(row?.planned_date);
+  if (plannedStartMs == null) return true;
+  return now.getTime() >= plannedStartMs - PLANNED_LIST_VISIBILITY_LEAD_MS;
+}
 
 /** Row exists in installation_reports for this service (report already filed). */
 export function hasInstallationReportFilled(record) {
@@ -29,6 +61,7 @@ export function shouldShowPlannedServiceReportRow(row) {
   if (!shouldShowServiceRecord(row)) return false;
   if (hasInstallationReportFilled(row)) return false;
   if (isRequiresSparesOnPlannedList(row)) return false;
+  if (!isWithinPlannedListVisibilityWindow(row)) return false;
   if (!isEngineerServiceReportsListRow(row)) return false;
   return true;
 }
@@ -81,5 +114,6 @@ export function shouldCountDashboardPlannedRow(row) {
   if (!shouldShowServiceRecord(row)) return false;
   if (hasInstallationReportFilled(row)) return false;
   if (isRequiresSparesOnPlannedList(row)) return false;
+  if (!isWithinPlannedListVisibilityWindow(row)) return false;
   return true;
 }

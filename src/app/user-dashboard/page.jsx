@@ -42,7 +42,7 @@ export default async function UserDashboardPage() {
     );
 
     const [statusRows] = await connection.execute(
-      `SELECT sr.status, sr.service_type, sr.complaint_summary, sr.completed_at,
+      `SELECT sr.status, sr.service_type, sr.complaint_summary, sr.completed_at, sr.planned_date,
         EXISTS (
           SELECT 1 FROM installation_reports ir WHERE ir.service_id = sr.service_id
         ) AS has_installation_report,
