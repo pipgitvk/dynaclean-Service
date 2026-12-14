@@ -43,10 +43,13 @@ export default function AddExpenseForm({
   const isSbiUi = uiVariant === "sbi";
   const router = useRouter();
   const [isSubmitting, setSubmitting] = useState(false);
+  const [assignedServices, setAssignedServices] = useState([]);
+  const [servicesLoading, setServicesLoading] = useState(false);
   const { register, handleSubmit, reset, watch, control, setValue } = useForm({
     shouldUnregister: true,
     defaultValues: {
       expense_status: "",
+      service_id: "",
       service_type: "",
       state: "",
       address: "",
@@ -57,6 +60,7 @@ export default function AddExpenseForm({
     },
   });
   const expenseStatus = watch("expense_status");
+  const selectedServiceId = watch("service_id");
   const travelMode = watch("travel_mode");
   const isTravelExpense = !isSbiUi || expenseStatus === "travel";
   const isFoodOrHotelExpense =
@@ -74,9 +78,70 @@ export default function AddExpenseForm({
     }
   }, [isFoodOrHotelExpense, setValue]);
 
+  useEffect(() => {
+    if (!isSbiUi) return;
+    let cancelled = false;
+    (async () => {
+      setServicesLoading(true);
+      try {
+        const res = await fetch("/api/expenses/assigned-services", {
+          cache: "no-store",
+          credentials: "include",
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || "Failed to load services");
+        if (!cancelled) {
+          setAssignedServices(Array.isArray(body.services) ? body.services : []);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.error(err);
+          toast.error("Could not load your assigned services.");
+          setAssignedServices([]);
+        }
+      } finally {
+        if (!cancelled) setServicesLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isSbiUi]);
+
+  const assignedServiceOptions = useMemo(
+    () =>
+      assignedServices.map((s) => ({
+        value: String(s.service_id),
+        label: `${s.service_id} — ${s.service_type} — ${s.customer_name}`,
+      })),
+    [assignedServices],
+  );
+
+  const selectedAssignedService = useMemo(
+    () =>
+      assignedServices.find(
+        (s) => String(s.service_id) === String(selectedServiceId || ""),
+      ) || null,
+    [assignedServices, selectedServiceId],
+  );
+
+  useEffect(() => {
+    if (!isSbiUi || !selectedAssignedService) return;
+    const mappedType =
+      selectedAssignedService.service_type_key === "INSTALLATION"
+        ? "Installation"
+        : "Complaint";
+    setValue("service_type", mappedType, { shouldValidate: true });
+  }, [isSbiUi, selectedAssignedService, setValue]);
+
   const onSubmit = async (data) => {
     if (isSbiUi && !data.expense_status) {
       toast.error("Please select expense mode");
+      return;
+    }
+
+    if (isSbiUi && !String(data.service_id || "").trim()) {
+      toast.error("Please select service ID");
       return;
     }
 
@@ -223,6 +288,59 @@ export default function AddExpenseForm({
                 className={fieldClass}
               />
             </div>
+            <div className="sm:col-span-2">
+              <label className="block text-sm font-medium mb-1">Service ID *</label>
+              <Controller
+                name="service_id"
+                control={control}
+                rules={{ required: "Please select service ID" }}
+                render={({ field }) => (
+                  <SearchableSelect
+                    options={assignedServiceOptions}
+                    value={field.value || ""}
+                    onChange={field.onChange}
+                    placeholder={
+                      servicesLoading ? "Loading assigned services…" : "Select service ID"
+                    }
+                    searchPlaceholder="Search service ID, customer, type…"
+                    disabled={servicesLoading || assignedServiceOptions.length === 0}
+                    className="rounded-xl border-slate-200/90 py-2.5 shadow-sm focus:border-violet-300"
+                  />
+                )}
+              />
+              {!servicesLoading && assignedServiceOptions.length === 0 ? (
+                <p className="mt-1 text-xs text-amber-700">
+                  No services are assigned to you right now.
+                </p>
+              ) : null}
+            </div>
+            {selectedAssignedService ? (
+              <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-violet-100 bg-violet-50/40 p-4 text-sm text-slate-800">
+                <p className="mb-2 font-semibold text-slate-900">Assigned service details</p>
+                <dl className="grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs font-medium text-slate-500">Customer name</dt>
+                    <dd>{selectedAssignedService.customer_name}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-medium text-slate-500">Company name</dt>
+                    <dd>{selectedAssignedService.company_name}</dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs font-medium text-slate-500">Delivery address</dt>
+                    <dd>{selectedAssignedService.delivery_address}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-medium text-slate-500">Model number</dt>
+                    <dd>{selectedAssignedService.model}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-medium text-slate-500">Service type</dt>
+                    <dd>{selectedAssignedService.service_type}</dd>
+                  </div>
+                </dl>
+              </div>
+            ) : null}
             <div>
               <label className="block text-sm font-medium mb-1">Service Type *</label>
               <select
@@ -239,6 +357,9 @@ export default function AddExpenseForm({
                   </option>
                 ))}
               </select>
+              <p className="mt-1 text-xs text-slate-500">
+                Auto-filled from the selected service; you can change if needed.
+              </p>
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">Expense Mode *</label>

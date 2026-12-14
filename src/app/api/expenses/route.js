@@ -234,11 +234,29 @@ export async function POST(req) {
 
     const serviceType = String(fields.service_type || "").trim() || null;
     const serviceId = String(fields.service_id || "").trim() || null;
+    if (expenseStatus && !serviceId) {
+      return NextResponse.json(
+        { error: "Please select an assigned service ID." },
+        { status: 400 },
+      );
+    }
     if (expenseStatus && !serviceType) {
       return NextResponse.json(
         { error: "Please select service type (Installation or Complaint)." },
         { status: 400 },
       );
+    }
+    if (serviceId) {
+      const [[ownsService]] = await conn.execute(
+        `SELECT 1 AS ok FROM service_records WHERE service_id = ? AND assigned_to = ? LIMIT 1`,
+        [serviceId, username],
+      );
+      if (!ownsService?.ok) {
+        return NextResponse.json(
+          { error: "Invalid service ID for your account." },
+          { status: 400 },
+        );
+      }
     }
 
     const expenseState = String(fields.state || "").trim() || null;
