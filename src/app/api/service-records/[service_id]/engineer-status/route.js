@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDbConnection } from "@/lib/db";
-import { getSessionPayload } from "@/lib/auth";
+import { getSessionPayload, getUsernameFromPayload } from "@/lib/auth";
+import { canEngineerPatchServiceRecord } from "@/lib/serviceAssignee";
 import { ensureServiceRecordsEngineerStatusColumn } from "@/lib/ensureServiceRecordsEngineerStatusColumn";
 import {
   ensureServiceEngineerStatusColumnOnIncomplete,
@@ -29,7 +30,8 @@ function resolveIncompleteServiceType(serviceType) {
 export async function PATCH(request, context) {
   try {
     const session = await getSessionPayload();
-    if (!session?.username) {
+    const engineerUsername = getUsernameFromPayload(session);
+    if (!engineerUsername) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -98,11 +100,16 @@ export async function PATCH(request, context) {
 
     const role = String(session.role || "").toUpperCase();
     const isAdmin = role === "ADMIN";
-    if (
-      !isAdmin &&
-      String(record.assigned_to || "") !== String(session.username)
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const access = canEngineerPatchServiceRecord({
+      assignee: record.assigned_to,
+      engineerUsername,
+      isAdmin,
+    });
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: "You are not assigned to this service" },
+        { status: 403 },
+      );
     }
 
     const [[latestIncomplete]] = await conn.execute(
@@ -171,13 +178,24 @@ export async function PATCH(request, context) {
 
     const serviceEngineerFlag = serviceEngineerStatusFlag(nextStatus);
 
-    await conn.execute(
-      `UPDATE service_records
-       SET engineer_status = ?,
-           service_engineer_status = ?
-       WHERE service_id = ?`,
-      [nextStatus, serviceEngineerFlag, serviceId],
-    );
+    if (access.shouldClaim) {
+      await conn.execute(
+        `UPDATE service_records
+         SET engineer_status = ?,
+             service_engineer_status = ?,
+             assigned_to = ?
+         WHERE service_id = ?`,
+        [nextStatus, serviceEngineerFlag, engineerUsername, serviceId],
+      );
+    } else {
+      await conn.execute(
+        `UPDATE service_records
+         SET engineer_status = ?,
+             service_engineer_status = ?
+         WHERE service_id = ?`,
+        [nextStatus, serviceEngineerFlag, serviceId],
+      );
+    }
 
     const incompleteServiceType = resolveIncompleteServiceType(
       record.service_type,
@@ -243,6 +261,7 @@ export async function PATCH(request, context) {
       service_engineer_status: serviceEngineerFlag,
       engineer_reschedule_date: rescheduleDate,
       engineer_reschedule_note: rescheduleNote || null,
+      ...(access.shouldClaim ? { assigned_to: engineerUsername } : {}),
     });
   } catch (error) {
     console.error("[engineer-status] PATCH failed:", error);

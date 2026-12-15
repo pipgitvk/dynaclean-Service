@@ -54,7 +54,7 @@ export default async function UserDashboardPage() {
           LIMIT 1
         ) AS latest_incomplete_pending_status
        FROM service_records sr
-       WHERE sr.assigned_to = ?`,
+       WHERE LOWER(TRIM(sr.assigned_to)) = LOWER(TRIM(?))`,
       [username],
     );
 

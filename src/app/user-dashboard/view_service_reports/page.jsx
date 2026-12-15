@@ -4,7 +4,7 @@ import { getDbConnection } from "@/lib/db"; // DB connection utility
 import ServiceTable from "@/components/services/ServiceTable"; // Import the new Table Component
 import { cookies } from "next/headers";
 
-import { getSessionPayload } from "@/lib/auth";
+import { getSessionPayload, getUsernameFromPayload } from "@/lib/auth";
 import { ensureServiceRecordsCompletedAtColumn } from "@/lib/ensureServiceRecordsCompletedAt";
 import { ensureIncompleteServiceReportsTable } from "@/lib/ensureIncompleteServiceReportsTable";
 import { ensureServiceRecordsEngineerStatusColumn } from "@/lib/ensureServiceRecordsEngineerStatusColumn";
@@ -36,7 +36,10 @@ export default async function ViewServiceReportsPage() {
   }
 
   role = payload.role;
-  const user = payload.username;
+  const user = getUsernameFromPayload(payload);
+  if (!user) {
+    return null;
+  }
 
   try {
     const conn = await getDbConnection();
@@ -153,7 +156,7 @@ export default async function ViewServiceReportsPage() {
     ) AS has_incomplete_accept_log
   FROM service_records sr
   LEFT JOIN warranty_products wp ON sr.serial_number COLLATE utf8mb4_unicode_ci = wp.serial_number
-  WHERE sr.assigned_to = ?
+  WHERE LOWER(TRIM(sr.assigned_to)) = LOWER(TRIM(?))
   ORDER BY sr.service_id DESC;
 `;
 

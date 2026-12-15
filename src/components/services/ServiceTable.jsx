@@ -365,6 +365,9 @@ export default function ServiceTable({
                       engineer_reschedule_note: data.engineer_reschedule_note,
                     }
                   : {}),
+                ...(data.assigned_to !== undefined
+                  ? { assigned_to: data.assigned_to }
+                  : {}),
               }
             : r,
         ),
