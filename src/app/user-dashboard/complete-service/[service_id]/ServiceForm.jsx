@@ -125,7 +125,7 @@ export default function ServiceForm({ service }) {
     .toUpperCase();
   const [completionChoice, setCompletionChoice] = useState(() => {
     if (isNewReport) {
-      return hasSparesIncompleteOnFile ? "COMPLETED" : STATUS_REQUIRES_SPARES;
+      return "COMPLETED";
     }
     if (storedStatusNorm === "COMPLETED") return "COMPLETED";
     if (isSparesRelatedStatus(storedStatusNorm)) return STATUS_REQUIRES_SPARES;
@@ -171,11 +171,7 @@ export default function ServiceForm({ service }) {
   const [formData, setFormData] = useState({
     service_id: service.service_id,
     serial_number: service.serial_number,
-    status: isNewReport
-      ? hasSparesIncompleteOnFile
-        ? "COMPLETED"
-        : "REQUIRES THE SPARES"
-      : service.status || "PENDING",
+    status: isNewReport ? "COMPLETED" : service.status || "PENDING",
     completion_remark: isNewReport ? "" : service.completion_remark || "",
     completed_date: isNewReport
       ? dayjs().format("YYYY-MM-DD")
@@ -848,9 +844,6 @@ export default function ServiceForm({ service }) {
                   </>
                 ) : (
                   <>
-                    {isNewReport && !isReportLocked ? (
-                      <option value="">Select</option>
-                    ) : null}
                     <option value="COMPLETED">Completed</option>
                     <option value="NOT_COMPLETED">Not Completed</option>
                     <option value={STATUS_REQUIRES_SPARES}>
