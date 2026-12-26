@@ -778,7 +778,7 @@ export default function ServiceForm({ service }) {
   };
 
   const FileUploader = ({ label, name, multiple, required, accept }) => (
-    <div className="border-2 border-dashed border-gray-300 p-4 rounded-lg hover:border-blue-400 transition">
+    <div className="border-2 border-dashed border-gray-300 p-3 sm:p-4 rounded-lg hover:border-blue-400 transition">
       <label className="block font-medium mb-2">{label}</label>
       <input
         type="file"
@@ -826,17 +826,17 @@ export default function ServiceForm({ service }) {
   }, [files]);
 
   return (
-    <div className="min-h-screen bg-gray-100 p-4 flex items-center justify-center ">
-      <div className="bg-white border border-gray-200 shadow-xl rounded-lg w-full max-w-4xl p-4">
+    <div className="bg-transparent sm:bg-gray-100 sm:p-4 flex items-center justify-center">
+      <div className="bg-white border-0 sm:border sm:border-gray-200 sm:shadow-xl sm:rounded-lg w-full max-w-4xl p-2 sm:p-4">
         <form
           onSubmit={handleSubmit}
           encType="multipart/form-data"
-          className="space-y-4"
+          className="space-y-3 sm:space-y-4"
         >
           <input type="hidden" name="service_id" value={service.service_id} />
           
           {/* Status: Completed / Not Completed */}
-          <div className="p-4 border rounded-md bg-gray-50 space-y-3">
+          <div className="p-3 sm:p-4 border rounded-md bg-gray-50 space-y-3">
             <div>
               <label className="block mb-1 font-medium text-sm">Status</label>
               <select
@@ -928,7 +928,7 @@ export default function ServiceForm({ service }) {
           {/* Location Section */}
           {installationLayout ? (
             <>
-              <div className="p-4 border rounded-md bg-blue-50">
+              <div className="p-3 sm:p-4 border rounded-md bg-blue-50">
               <h3 className="text-lg font-semibold mb-3 text-sm">📍 SERVICE LOCATION</h3>
               <div className="space-y-3">
                 <div className="flex gap-2">
@@ -1046,7 +1046,7 @@ export default function ServiceForm({ service }) {
               multiple
             />
           ) : null}
-          <div className="mb-6 p-4 border rounded-md bg-gray-50">
+          <div className="mb-4 sm:mb-6 p-3 sm:p-4 border rounded-md bg-gray-50">
             <h3 className="text-base font-bold text-gray-900 mb-3 uppercase tracking-wide">
               {SERVICE_SPARES_SECTION_LABEL}
             </h3>
@@ -1088,7 +1088,7 @@ export default function ServiceForm({ service }) {
               ))}
             </div>
           </div>
-          <div className="mb-6 p-4 border rounded-md bg-gray-50">
+          <div className="mb-4 sm:mb-6 p-3 sm:p-4 border rounded-md bg-gray-50">
             <h3 className="text-lg font-semibold mb-3 text-sm">
               {installationLayout
                 ? "SERVICE RENDERED: INSTALLATION"
@@ -1134,8 +1134,8 @@ export default function ServiceForm({ service }) {
             </div>
           </div>
           {installationLayout ? (
-            <div className="mb-6 p-4 border rounded-md bg-gray-50">
-              <h3 className="text-lg font-semibold mb-3 text-sm">
+            <div className="mb-6 p-3 sm:p-4 border rounded-md bg-gray-50">
+              <h3 className="font-semibold mb-3 text-sm">
                 INSTALLATION AND DEMONSTRATION
               </h3>
               <div className="mb-4">
@@ -1147,113 +1147,123 @@ export default function ServiceForm({ service }) {
                   value={formData.defects_found || ""}
                   onChange={handleChange}
                   placeholder="Enter defects observed during inspection"
-                  className="w-full rounded-lg border border-gray-300 p-2 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  className="w-full rounded-lg border border-gray-300 bg-white p-2 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   rows={3}
                   readOnly={isReportLocked}
                 />
               </div>
-              <div className="overflow-x-auto bg-white shadow-sm rounded-lg border border-gray-200">
-                <table
-                  className="w-full text-left border-collapse"
-                  id="traineesTable"
-                >
-                  <thead className="bg-gray-200">
-                    <tr>
-                      <th className="p-2 sm:p-3 text-sm font-semibold text-gray-700 uppercase border-b-2 border-gray-300">
-                        S. No.
-                      </th>
-                      <th className="p-2 sm:p-3 text-sm font-semibold text-gray-700 uppercase border-b-2 border-gray-300">
-                        NAME OF TRAINEES
-                      </th>
-                      <th className="p-2 sm:p-3 text-sm font-semibold text-gray-700 uppercase border-b-2 border-gray-300">
-                        DESIGNATION
-                      </th>
-                      <th className="p-2 sm:p-3 text-sm font-semibold text-gray-700 uppercase border-b-2 border-gray-300">
-                        CONTACT NO.
-                      </th>
-                      <th className="p-2 sm:p-3 border-b-2 border-gray-300" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {trainees.map((trainee, index) => (
-                      <tr
-                        key={trainee.id}
-                        className="border-b border-gray-200 hover:bg-gray-50"
-                      >
-                        <td className="p-2 sm:p-3 text-gray-600">{index + 1}</td>
-                        <td className="p-2 sm:p-3">
-                          <input
-                            type="text"
-                            value={trainee.name}
-                            onChange={(e) =>
-                              handleTraineeChange(
-                                trainee.id,
-                                "name",
-                                e.target.value,
-                              )
-                            }
-                            className="w-full border border-gray-300 rounded-md p-2 text-sm"
-                            placeholder="Enter name"
-                            readOnly={isReportLocked}
-                          />
-                        </td>
-                        <td className="p-2 sm:p-3">
-                          <input
-                            type="text"
-                            value={trainee.designation}
-                            onChange={(e) =>
-                              handleTraineeChange(
-                                trainee.id,
-                                "designation",
-                                e.target.value,
-                              )
-                            }
-                            className="w-full border border-gray-300 rounded-md p-2 text-sm"
-                            placeholder="Enter designation"
-                            required
-                            readOnly={isReportLocked}
-                          />
-                        </td>
-                        <td className="p-2 sm:p-3">
-                          <input
-                            type="text"
-                            value={trainee.contact}
-                            onChange={(e) =>
-                              handleTraineeChange(
-                                trainee.id,
-                                "contact",
-                                e.target.value,
-                              )
-                            }
-                            className="w-full border border-gray-300 rounded-md p-2 text-sm"
-                            placeholder="Enter contact number"
-                            required
-                            readOnly={isReportLocked}
-                          />
-                        </td>
-                        <td className="p-2 sm:p-3 text-center">
-                          {trainees.length > 1 && !isReportLocked ? (
-                            <button
-                              type="button"
-                              onClick={() => removeTrainee(trainee.id)}
-                              className="bg-red-500 hover:bg-red-600 text-white font-bold p-1 rounded-full w-6 h-6"
-                              aria-label="Remove trainee"
-                            >
-                              &times;
-                            </button>
-                          ) : null}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div
+                id="traineesTable"
+                className="space-y-3 md:space-y-0 md:overflow-hidden md:rounded-lg md:border md:border-gray-200 md:bg-white md:shadow-sm"
+              >
+                <div className="hidden md:grid md:grid-cols-[60px_1fr_1fr_1fr_48px] md:gap-3 md:border-b-2 md:border-gray-300 md:bg-gray-200 md:px-3 md:py-2.5 md:text-xs md:font-semibold md:uppercase md:text-gray-700">
+                  <span>S. No.</span>
+                  <span>Name of Trainees</span>
+                  <span>Designation</span>
+                  <span>Contact No.</span>
+                  <span />
+                </div>
+                {trainees.map((trainee, index) => (
+                  <div
+                    key={trainee.id}
+                    className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm md:grid md:grid-cols-[60px_1fr_1fr_1fr_48px] md:items-center md:gap-3 md:rounded-none md:border-x-0 md:border-t-0 md:border-b md:border-gray-200 md:shadow-none md:hover:bg-gray-50"
+                  >
+                    <div className="mb-2 flex items-center justify-between md:mb-0 md:justify-start">
+                      <span className="text-sm font-semibold text-gray-800 md:font-normal md:text-gray-600">
+                        <span className="md:hidden">Trainee </span>
+                        {index + 1}
+                      </span>
+                      {trainees.length > 1 && !isReportLocked ? (
+                        <button
+                          type="button"
+                          onClick={() => removeTrainee(trainee.id)}
+                          className="md:hidden flex h-6 w-6 items-center justify-center rounded-full bg-red-500 font-bold text-white hover:bg-red-600"
+                          aria-label="Remove trainee"
+                        >
+                          &times;
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="mb-2 md:mb-0">
+                      <label className="mb-1 block text-xs font-medium uppercase text-gray-500 md:hidden">
+                        Name of Trainees
+                      </label>
+                      <input
+                        type="text"
+                        value={trainee.name}
+                        onChange={(e) =>
+                          handleTraineeChange(
+                            trainee.id,
+                            "name",
+                            e.target.value,
+                          )
+                        }
+                        className="w-full rounded-md border border-gray-300 p-2 text-sm"
+                        placeholder="Enter name"
+                        readOnly={isReportLocked}
+                      />
+                    </div>
+                    <div className="mb-2 md:mb-0">
+                      <label className="mb-1 block text-xs font-medium uppercase text-gray-500 md:hidden">
+                        Designation
+                      </label>
+                      <input
+                        type="text"
+                        value={trainee.designation}
+                        onChange={(e) =>
+                          handleTraineeChange(
+                            trainee.id,
+                            "designation",
+                            e.target.value,
+                          )
+                        }
+                        className="w-full rounded-md border border-gray-300 p-2 text-sm"
+                        placeholder="Enter designation"
+                        required
+                        readOnly={isReportLocked}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium uppercase text-gray-500 md:hidden">
+                        Contact No.
+                      </label>
+                      <input
+                        type="text"
+                        value={trainee.contact}
+                        onChange={(e) =>
+                          handleTraineeChange(
+                            trainee.id,
+                            "contact",
+                            e.target.value,
+                          )
+                        }
+                        className="w-full rounded-md border border-gray-300 p-2 text-sm"
+                        placeholder="Enter contact number"
+                        required
+                        readOnly={isReportLocked}
+                      />
+                    </div>
+                    <div className="hidden md:flex md:justify-center">
+                      {trainees.length > 1 && !isReportLocked ? (
+                        <button
+                          type="button"
+                          onClick={() => removeTrainee(trainee.id)}
+                          className="flex h-6 w-6 items-center justify-center rounded-full bg-red-500 font-bold text-white hover:bg-red-600"
+                          aria-label="Remove trainee"
+                        >
+                          &times;
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
               </div>
               {!isReportLocked ? (
                 <div className="mt-4">
                   <button
                     type="button"
                     onClick={addTrainee}
-                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg text-sm"
+                    className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 px-4 rounded-lg text-sm"
                   >
                     Add Trainee ➕
                   </button>
@@ -1261,12 +1271,12 @@ export default function ServiceForm({ service }) {
               ) : null}
             </div>
           ) : (
-            <div className="mb-6 p-4 border rounded-md bg-gray-50">
+            <div className="mb-4 sm:mb-6 p-3 sm:p-4 border rounded-md bg-gray-50">
               <div className="md:hidden">
                 {spareParts.map((part, index) => (
                   <div
                     key={index}
-                    className="mb-4 p-4 border rounded-lg shadow-sm bg-white"
+                    className="mb-3 p-3 border rounded-lg shadow-sm bg-white"
                   >
                     <p className="text-sm font-semibold text-gray-900 mb-2">
                       S. No. {index + 1}

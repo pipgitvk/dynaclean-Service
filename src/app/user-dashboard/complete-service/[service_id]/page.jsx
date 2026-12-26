@@ -84,8 +84,8 @@ export default async function CompleteServicePage({ params }) {
   };
 
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-8  border">
-      <div className="mt-8">
+    <div className="p-1 sm:p-6 max-w-5xl mx-auto space-y-4 sm:space-y-8 border-0 sm:border">
+      <div className="mt-2 sm:mt-8">
         <UpdateReportButton serviceId={serviceId} />
       </div>
       <div id="service-page-content">
@@ -141,7 +141,7 @@ export default async function CompleteServicePage({ params }) {
           </div>
         </header>
         <div
-          className="grid md:grid-cols-2 gap-6 bg-gray-50 p-4 rounded shadow border w-full"
+          className="grid md:grid-cols-2 gap-4 sm:gap-6 bg-gray-50 p-3 sm:p-4 rounded shadow border w-full"
           style={{ backgroundColor: "#F9FAFB" }}
         >
           <div>
