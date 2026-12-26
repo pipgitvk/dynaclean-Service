@@ -277,16 +277,25 @@ export async function POST(request, context) {
     await saveFiles(preCompletionFiles, preCompletionPaths, "pre-completion");
     await saveFiles(afterCompletionFiles, afterCompletionPaths, "after-completion");
 
-    const engineerSignPath = await saveSignature(
-      reportFields.authorised_person_sign,
-      serviceId,
-      "engineer"
-    );
-    const customerSignPath = await saveSignature(
-      reportFields.customer_sign,
-      serviceId,
-      "customer"
-    );
+    const normalizeExistingSign = (raw) => {
+      const s = String(raw || "").trim();
+      if (!s || s.includes("..") || s.includes("/") || s.includes("\\")) {
+        return null;
+      }
+      return s;
+    };
+    const engineerSignPath =
+      (await saveSignature(
+        reportFields.authorised_person_sign,
+        serviceId,
+        "engineer"
+      )) || normalizeExistingSign(formData.get("authorized_person_sign_existing"));
+    const customerSignPath =
+      (await saveSignature(
+        reportFields.customer_sign,
+        serviceId,
+        "customer"
+      )) || normalizeExistingSign(formData.get("customer_sign_existing"));
 
     // === Fetch existing service_record
     const [[existingRecord]] = await conn.execute(

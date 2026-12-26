@@ -39,7 +39,8 @@ export default async function CompleteServicePage({ params }) {
          engineer_notes, engineer_remarks, spare_replaced, spare_to_be_replaced,
          trainees_json, defects_on_inspection, service_rating, customer_feedback,
          status_note, authorized_person_name, authorized_person_designation,
-         authorized_person_mobile, customer_name, customer_designation, customer_mobile,
+         authorized_person_mobile, authorized_person_sign,
+         customer_name, customer_designation, customer_mobile, customer_sign,
          latitude, longitude, location_address
        FROM incomplete_service_reports
        WHERE service_id = ?

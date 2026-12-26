@@ -140,6 +140,10 @@ export default function ServiceForm({ service }) {
     ? null
     : service.authorised_person_sign || service.authorized_person_sign;
   const storedCustomerSign = isNewReport ? null : service.customer_sign;
+  const [restoredEngineerSign, setRestoredEngineerSign] = useState(null);
+  const [restoredCustomerSign, setRestoredCustomerSign] = useState(null);
+  const displayEngineerSign = storedEngineerSign || restoredEngineerSign;
+  const displayCustomerSign = storedCustomerSign || restoredCustomerSign;
 
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
@@ -238,12 +242,16 @@ export default function ServiceForm({ service }) {
       engineerSignaturePadRef.current = new SignaturePad(
         engineerCanvasRef.current,
       );
+    } else {
+      engineerSignaturePadRef.current = null;
     }
     if (customerCanvasRef.current) {
       resizeCanvas(customerCanvasRef.current);
       customerSignaturePadRef.current = new SignaturePad(
         customerCanvasRef.current,
       );
+    } else {
+      customerSignaturePadRef.current = null;
     }
 
     return () => {
@@ -252,7 +260,7 @@ export default function ServiceForm({ service }) {
       if (customerSignaturePadRef.current)
         customerSignaturePadRef.current.off();
     };
-  }, [completionChoice]);
+  }, [completionChoice, restoredEngineerSign, restoredCustomerSign]);
 
   const applyRequiresSparesSavedData = (
     pendingStatus = "REQUIRES THE SPARES",
@@ -271,6 +279,10 @@ export default function ServiceForm({ service }) {
       parseTraineesFromIncompleteJson(sparesIncompleteSnapshot.trainees_json),
     );
     setSpareParts(sparePartsFromIncompleteSnapshot(sparesIncompleteSnapshot));
+    setRestoredEngineerSign(
+      sparesIncompleteSnapshot.authorized_person_sign || null,
+    );
+    setRestoredCustomerSign(sparesIncompleteSnapshot.customer_sign || null);
   };
 
   const resetFormForFreshCompleted = () => {
@@ -283,6 +295,8 @@ export default function ServiceForm({ service }) {
     setTrainees([{ id: 1, name: "", designation: "", contact: "" }]);
     setSpareParts([{ replaced: "", tobereplaced: "" }]);
     setFiles({});
+    setRestoredEngineerSign(null);
+    setRestoredCustomerSign(null);
     clearSignature("engineer");
     clearSignature("customer");
   };
@@ -572,7 +586,9 @@ export default function ServiceForm({ service }) {
     data.append("customer_designation", formData.customer_designation || "");
     data.append("customer_mobile", formData.customer_mobile || "");
 
-    if (
+    if (restoredEngineerSign) {
+      data.append("authorized_person_sign_existing", restoredEngineerSign);
+    } else if (
       engineerSignaturePadRef.current &&
       !engineerSignaturePadRef.current.isEmpty()
     ) {
@@ -581,7 +597,9 @@ export default function ServiceForm({ service }) {
         engineerSignaturePadRef.current.toDataURL(),
       );
     }
-    if (
+    if (restoredCustomerSign) {
+      data.append("customer_sign_existing", restoredCustomerSign);
+    } else if (
       customerSignaturePadRef.current &&
       !customerSignaturePadRef.current.isEmpty()
     ) {
@@ -591,17 +609,19 @@ export default function ServiceForm({ service }) {
     // Build PDF while the Save click is still “active” (avoids blocked downloads after long API calls).
     let completedReportPdf = null;
     let completedReportFilename = null;
-    if (isCompletedSubmit) {
+    {
       try {
         let engineerSignatureData = null;
         let customerSignatureData = null;
         if (
+          !restoredEngineerSign &&
           engineerSignaturePadRef.current &&
           !engineerSignaturePadRef.current.isEmpty()
         ) {
           engineerSignatureData = engineerSignaturePadRef.current.toDataURL();
         }
         if (
+          !restoredCustomerSign &&
           customerSignaturePadRef.current &&
           !customerSignaturePadRef.current.isEmpty()
         ) {
@@ -611,12 +631,14 @@ export default function ServiceForm({ service }) {
         const pdfData = {
           service_id: formData.service_id,
           serial_number: formData.serial_number,
-          status: "COMPLETED",
+          status: submitStatus,
           complaint_date: reportServiceDate,
           complaint_number: service.complaint_number,
           service_type: service.service_type,
           reg_date: service.reg_date,
-          completed_date: formData.completed_date,
+          completed_date: isCompletedSubmit
+            ? formData.completed_date
+            : reportServiceDate,
           checklist: parseChecklistCsv(formData.checklist).join(","),
           nature_of_complaints: formData.nature_of_complaint,
           observation: formData.observation,
@@ -636,6 +658,8 @@ export default function ServiceForm({ service }) {
           customer_mobile: formData.customer_mobile,
           authorised_person_sign_data: engineerSignatureData,
           customer_sign_data: customerSignatureData,
+          authorised_person_sign: restoredEngineerSign || "",
+          customer_sign: restoredCustomerSign || "",
         };
 
         const productData = {
@@ -725,18 +749,6 @@ export default function ServiceForm({ service }) {
         throw new Error(errMsg);
       }
       
-      if (isIncompleteCompletionChoice(completionChoice)) {
-        setSubmitted(true);
-        router.push("/user-dashboard/view_service_reports");
-        return;
-      }
-
-      if (!isCompletedSubmit) {
-        setSubmitted(true);
-        router.push("/user-dashboard/view_service_reports");
-        return;
-      }
-
       if (completedReportPdf && completedReportFilename) {
         toast.success("Service saved. Report PDF downloaded.");
         await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -753,7 +765,7 @@ export default function ServiceForm({ service }) {
       console.error("❌ Submission error:", error);
       const msg =
         error?.message || "Failed to save service record. Please try again.";
-      if (isCompletedSubmit && completedReportPdf && completedReportFilename) {
+      if (completedReportPdf && completedReportFilename) {
         alert(
           `${msg}\n\nThe report PDF was already downloaded to your device.`,
         );
@@ -1383,12 +1395,25 @@ export default function ServiceForm({ service }) {
               <h3 className={signatureSectionTitleClass}>
                 Authorized Person (Engineer)
               </h3>
-              {storedEngineerSign && getSignatureImageSrc(storedEngineerSign) ? (
-                <img
-                  src={getSignatureImageSrc(storedEngineerSign)}
-                  alt="Authorized Person Signature"
-                  className="w-full max-h-52 object-contain border-2 border-gray-300 rounded-lg bg-white mb-4 p-2"
-                />
+              {displayEngineerSign && getSignatureImageSrc(displayEngineerSign) ? (
+                <div className="mb-4">
+                  <img
+                    src={getSignatureImageSrc(displayEngineerSign)}
+                    alt="Authorized Person Signature"
+                    className="w-full max-h-52 object-contain border-2 border-gray-300 rounded-lg bg-white p-2"
+                  />
+                  {!storedEngineerSign && !isReportLocked ? (
+                    <div className="mt-1 flex justify-end no-print">
+                      <button
+                        type="button"
+                        onClick={() => setRestoredEngineerSign(null)}
+                        className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
               ) : (
                 <div
                   className={`${signaturePadBoxClass} engineer-signature-placeholder`}
@@ -1443,12 +1468,25 @@ export default function ServiceForm({ service }) {
 
             <div>
               <h3 className={signatureSectionTitleClass}>Customer</h3>
-              {storedCustomerSign && getSignatureImageSrc(storedCustomerSign) ? (
-                <img
-                  src={getSignatureImageSrc(storedCustomerSign)}
-                  alt="Customer Signature"
-                  className="w-full max-h-52 object-contain border-2 border-gray-300 rounded-lg bg-white mb-4 p-2"
-                />
+              {displayCustomerSign && getSignatureImageSrc(displayCustomerSign) ? (
+                <div className="mb-4">
+                  <img
+                    src={getSignatureImageSrc(displayCustomerSign)}
+                    alt="Customer Signature"
+                    className="w-full max-h-52 object-contain border-2 border-gray-300 rounded-lg bg-white p-2"
+                  />
+                  {!storedCustomerSign && !isReportLocked ? (
+                    <div className="mt-1 flex justify-end no-print">
+                      <button
+                        type="button"
+                        onClick={() => setRestoredCustomerSign(null)}
+                        className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
               ) : (
                 <div
                   className={`${signaturePadBoxClass} customer-signature-placeholder`}

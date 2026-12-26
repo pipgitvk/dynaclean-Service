@@ -524,37 +524,66 @@ export const generateServiceReportPDF = async (
         )
       : generateHTMLTemplate(reportData, productData, assetOptions);
 
-    // Create a temporary container element
-    const tempContainer = document.createElement('div');
-    tempContainer.innerHTML = htmlContent;
-    tempContainer.style.position = 'absolute';
-    tempContainer.style.left = '-9999px';
-    tempContainer.style.top = '0';
-    tempContainer.style.width = '800px';
-    document.body.appendChild(tempContainer);
+    // Render inside an isolated iframe so Tailwind v4 CSS (lab/oklch) cannot break html2canvas.
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.left = '-9999px';
+    iframe.style.top = '0';
+    iframe.style.width = '794px';
+    iframe.style.height = '1200px';
+    iframe.style.border = '0';
+    iframe.style.opacity = '0';
+    iframe.style.pointerEvents = 'none';
+    document.body.appendChild(iframe);
 
-    // Convert HTML to canvas using html2canvas
-    // const canvas = await html2canvas(tempContainer, {
-    //   scale: 1.5, // Reduced scale to fit single page
-    //   useCORS: true,
-    //   allowTaint: true,
-    //   backgroundColor: '#ffffff',
-    //   width: 800,
-    //   height: tempContainer.scrollHeight
-    // });
+    let canvas;
+    try {
+      const iframeDoc = iframe.contentDocument || iframe.contentWindow?.document;
+      if (!iframeDoc) {
+        throw new Error('Could not initialize PDF rendering frame.');
+      }
+      iframeDoc.open();
+      iframeDoc.write(htmlContent);
+      iframeDoc.close();
 
-    const canvas = await html2canvas(tempContainer, {
-      scale: useInstallation ? 1.15 : 1.2,
-      useCORS: true,
-      allowTaint: true,
-      backgroundColor: '#ffffff',
-      width: 794,
-      windowWidth: 794
-    });
+      // Wait briefly for logo/signature images to load before capturing.
+      const imgs = Array.from(iframeDoc.images || []);
+      await Promise.all(
+        imgs.map(
+          (img) =>
+            new Promise((resolve) => {
+              if (img.complete) {
+                resolve();
+                return;
+              }
+              const timer = setTimeout(resolve, 3000);
+              img.addEventListener('load', () => { clearTimeout(timer); resolve(); }, { once: true });
+              img.addEventListener('error', () => { clearTimeout(timer); resolve(); }, { once: true });
+            })
+        )
+      );
 
+      const contentWidthPx = 794;
+      const contentHeightPx = Math.max(
+        Math.ceil(iframeDoc.body.getBoundingClientRect().height),
+        iframeDoc.body.scrollHeight,
+        1
+      );
+      iframe.style.height = `${contentHeightPx + 40}px`;
 
-    // Remove temporary container
-    document.body.removeChild(tempContainer);
+      canvas = await html2canvas(iframeDoc.body, {
+        scale: useInstallation ? 1.15 : 1.2,
+        useCORS: true,
+        allowTaint: true,
+        backgroundColor: '#ffffff',
+        width: contentWidthPx,
+        height: contentHeightPx,
+        windowWidth: contentWidthPx,
+        windowHeight: contentHeightPx,
+      });
+    } finally {
+      iframe.remove();
+    }
 
     // Create PDF from canvas - SINGLE PAGE
     const imgData = canvas.toDataURL('image/jpeg', 0.7);
