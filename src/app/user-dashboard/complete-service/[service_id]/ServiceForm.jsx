@@ -125,7 +125,7 @@ export default function ServiceForm({ service }) {
     .toUpperCase();
   const [completionChoice, setCompletionChoice] = useState(() => {
     if (isNewReport) {
-      return "COMPLETED";
+      return "";
     }
     if (storedStatusNorm === "COMPLETED") return "COMPLETED";
     if (isSparesRelatedStatus(storedStatusNorm)) return STATUS_REQUIRES_SPARES;
@@ -183,7 +183,7 @@ export default function ServiceForm({ service }) {
   const [formData, setFormData] = useState({
     service_id: service.service_id,
     serial_number: service.serial_number,
-    status: isNewReport ? "COMPLETED" : service.status || "PENDING",
+    status: isNewReport ? "SELECT" : service.status || "PENDING",
     completion_remark: isNewReport ? "" : service.completion_remark || "",
     completed_date: isNewReport
       ? dayjs().format("YYYY-MM-DD")
@@ -1044,8 +1044,9 @@ export default function ServiceForm({ service }) {
                 onClick={() => {
                   skipNextAutoSaveRef.current = true;
                   clearSavedDraft();
-                  setCompletionChoice("COMPLETED");
+                  setCompletionChoice("");
                   resetFormForFreshCompleted();
+                  setFormData((prev) => ({ ...prev, status: "SELECT" }));
                 }}
                 className="font-medium text-green-900 underline hover:text-green-700"
               >
@@ -1066,6 +1067,7 @@ export default function ServiceForm({ service }) {
                 required
                 disabled={isReportLocked}
               >
+                <option value="">Select</option>
                 {hasSparesIncompleteOnFile ? (
                   <>
                     <option value="COMPLETED">Completed</option>
