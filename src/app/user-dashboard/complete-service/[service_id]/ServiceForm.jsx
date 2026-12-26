@@ -148,6 +148,14 @@ export default function ServiceForm({ service }) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const skipNextAutoSaveRef = useRef(false);
+  const draftStorageKey = `complete-service-draft-${service.service_id}`;
+  const draftHydratedRef = useRef(false);
+  const draftEngineerSignRef = useRef("");
+  const draftCustomerSignRef = useRef("");
+  const [draftEngineerSign, setDraftEngineerSign] = useState("");
+  const [draftCustomerSign, setDraftCustomerSign] = useState("");
+  const [draftSavedAt, setDraftSavedAt] = useState("");
 
   const [trainees, setTrainees] = useState([
     { id: 1, name: "", designation: "", contact: "" },
@@ -237,30 +245,209 @@ export default function ServiceForm({ service }) {
   };
 
   useEffect(() => {
+    const handleEngineerStroke = () => {
+      const pad = engineerSignaturePadRef.current;
+      if (!pad || pad.isEmpty()) return;
+      const dataUrl = pad.toDataURL();
+      draftEngineerSignRef.current = dataUrl;
+      setDraftEngineerSign(dataUrl);
+    };
+    const handleCustomerStroke = () => {
+      const pad = customerSignaturePadRef.current;
+      if (!pad || pad.isEmpty()) return;
+      const dataUrl = pad.toDataURL();
+      draftCustomerSignRef.current = dataUrl;
+      setDraftCustomerSign(dataUrl);
+    };
+
     if (engineerCanvasRef.current) {
       resizeCanvas(engineerCanvasRef.current);
-      engineerSignaturePadRef.current = new SignaturePad(
-        engineerCanvasRef.current,
-      );
+      const pad = new SignaturePad(engineerCanvasRef.current);
+      engineerSignaturePadRef.current = pad;
+      pad.addEventListener("endStroke", handleEngineerStroke);
+      if (!restoredEngineerSign && draftEngineerSignRef.current) {
+        pad.fromDataURL(draftEngineerSignRef.current).catch(() => {});
+      }
     } else {
       engineerSignaturePadRef.current = null;
     }
     if (customerCanvasRef.current) {
       resizeCanvas(customerCanvasRef.current);
-      customerSignaturePadRef.current = new SignaturePad(
-        customerCanvasRef.current,
-      );
+      const pad = new SignaturePad(customerCanvasRef.current);
+      customerSignaturePadRef.current = pad;
+      pad.addEventListener("endStroke", handleCustomerStroke);
+      if (!restoredCustomerSign && draftCustomerSignRef.current) {
+        pad.fromDataURL(draftCustomerSignRef.current).catch(() => {});
+      }
     } else {
       customerSignaturePadRef.current = null;
     }
 
     return () => {
-      if (engineerSignaturePadRef.current)
+      if (engineerSignaturePadRef.current) {
+        engineerSignaturePadRef.current.removeEventListener(
+          "endStroke",
+          handleEngineerStroke,
+        );
         engineerSignaturePadRef.current.off();
-      if (customerSignaturePadRef.current)
+      }
+      if (customerSignaturePadRef.current) {
+        customerSignaturePadRef.current.removeEventListener(
+          "endStroke",
+          handleCustomerStroke,
+        );
         customerSignaturePadRef.current.off();
+      }
     };
   }, [completionChoice, restoredEngineerSign, restoredCustomerSign]);
+
+  // Restore real-time draft on load (per service_id)
+  useEffect(() => {
+    if (isReportLocked) {
+      draftHydratedRef.current = true;
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(draftStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          const allowedChoices = hasSparesIncompleteOnFile
+            ? new Set(["COMPLETED", CHOICE_PENDING_FOR_SPARES])
+            : new Set(["COMPLETED", "NOT_COMPLETED", STATUS_REQUIRES_SPARES]);
+          if (
+            parsed.completionChoice &&
+            allowedChoices.has(parsed.completionChoice)
+          ) {
+            setCompletionChoice(parsed.completionChoice);
+          }
+          if (typeof parsed.pendingReason === "string") {
+            setPendingReason(parsed.pendingReason);
+          }
+          if (typeof parsed.statusNote === "string") {
+            setStatusNote(parsed.statusNote);
+          }
+          if (parsed.formData && typeof parsed.formData === "object") {
+            setFormData((prev) => ({
+              ...prev,
+              ...parsed.formData,
+              service_id: service.service_id,
+              serial_number: service.serial_number,
+            }));
+          }
+          if (Array.isArray(parsed.trainees) && parsed.trainees.length > 0) {
+            setTrainees(parsed.trainees);
+          }
+          if (
+            Array.isArray(parsed.spareParts) &&
+            parsed.spareParts.length > 0
+          ) {
+            setSpareParts(parsed.spareParts);
+          }
+          if (typeof parsed.restoredEngineerSign === "string") {
+            setRestoredEngineerSign(parsed.restoredEngineerSign || null);
+          }
+          if (typeof parsed.restoredCustomerSign === "string") {
+            setRestoredCustomerSign(parsed.restoredCustomerSign || null);
+          }
+          if (
+            typeof parsed.draftEngineerSign === "string" &&
+            parsed.draftEngineerSign
+          ) {
+            draftEngineerSignRef.current = parsed.draftEngineerSign;
+            setDraftEngineerSign(parsed.draftEngineerSign);
+            if (engineerSignaturePadRef.current) {
+              engineerSignaturePadRef.current
+                .fromDataURL(parsed.draftEngineerSign)
+                .catch(() => {});
+            }
+          }
+          if (
+            typeof parsed.draftCustomerSign === "string" &&
+            parsed.draftCustomerSign
+          ) {
+            draftCustomerSignRef.current = parsed.draftCustomerSign;
+            setDraftCustomerSign(parsed.draftCustomerSign);
+            if (customerSignaturePadRef.current) {
+              customerSignaturePadRef.current
+                .fromDataURL(parsed.draftCustomerSign)
+                .catch(() => {});
+            }
+          }
+          if (parsed.savedAt) {
+            setDraftSavedAt(dayjs(parsed.savedAt).format("HH:mm:ss"));
+          }
+        }
+      }
+    } catch {
+      /* ignore corrupted draft or blocked storage */
+    } finally {
+      draftHydratedRef.current = true;
+    }
+  }, [
+    draftStorageKey,
+    hasSparesIncompleteOnFile,
+    isReportLocked,
+    service.serial_number,
+    service.service_id,
+  ]);
+
+  // Save draft automatically in real time as fields change
+  useEffect(() => {
+    if (!draftHydratedRef.current || isReportLocked || submitted) return;
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      try {
+        const now = new Date().toISOString();
+        window.localStorage.setItem(
+          draftStorageKey,
+          JSON.stringify({
+            completionChoice,
+            pendingReason,
+            statusNote,
+            formData,
+            trainees,
+            spareParts,
+            restoredEngineerSign,
+            restoredCustomerSign,
+            draftEngineerSign,
+            draftCustomerSign,
+            savedAt: now,
+          }),
+        );
+        setDraftSavedAt(dayjs(now).format("HH:mm:ss"));
+      } catch {
+        /* ignore quota / privacy mode errors */
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [
+    draftStorageKey,
+    isReportLocked,
+    submitted,
+    completionChoice,
+    pendingReason,
+    statusNote,
+    formData,
+    trainees,
+    spareParts,
+    restoredEngineerSign,
+    restoredCustomerSign,
+    draftEngineerSign,
+    draftCustomerSign,
+  ]);
+
+  const clearSavedDraft = () => {
+    try {
+      window.localStorage.removeItem(draftStorageKey);
+    } catch {
+      /* ignore */
+    }
+    setDraftSavedAt("");
+  };
 
   const applyRequiresSparesSavedData = (
     pendingStatus = "REQUIRES THE SPARES",
@@ -297,6 +484,10 @@ export default function ServiceForm({ service }) {
     setFiles({});
     setRestoredEngineerSign(null);
     setRestoredCustomerSign(null);
+    draftEngineerSignRef.current = "";
+    draftCustomerSignRef.current = "";
+    setDraftEngineerSign("");
+    setDraftCustomerSign("");
     clearSignature("engineer");
     clearSignature("customer");
   };
@@ -368,10 +559,18 @@ export default function ServiceForm({ service }) {
   };
 
   const clearSignature = (type) => {
-    if (type === "engineer" && engineerSignaturePadRef.current)
-      engineerSignaturePadRef.current.clear();
-    if (type === "customer" && customerSignaturePadRef.current)
-      customerSignaturePadRef.current.clear();
+    if (type === "engineer") {
+      if (engineerSignaturePadRef.current)
+        engineerSignaturePadRef.current.clear();
+      draftEngineerSignRef.current = "";
+      setDraftEngineerSign("");
+    }
+    if (type === "customer") {
+      if (customerSignaturePadRef.current)
+        customerSignaturePadRef.current.clear();
+      draftCustomerSignRef.current = "";
+      setDraftCustomerSign("");
+    }
   };
 
   // Location fetching functions
@@ -749,6 +948,8 @@ export default function ServiceForm({ service }) {
         throw new Error(errMsg);
       }
       
+      clearSavedDraft();
+
       if (completedReportPdf && completedReportFilename) {
         toast.success("Service saved. Report PDF downloaded.");
         await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -834,6 +1035,24 @@ export default function ServiceForm({ service }) {
           className="space-y-3 sm:space-y-4"
         >
           <input type="hidden" name="service_id" value={service.service_id} />
+
+          {!isReportLocked && draftSavedAt ? (
+            <div className="flex items-center justify-between gap-2 rounded-md border border-green-200 bg-green-50 px-3 py-1.5 text-xs text-green-800">
+              <span>Auto-saved draft ({draftSavedAt})</span>
+              <button
+                type="button"
+                onClick={() => {
+                  skipNextAutoSaveRef.current = true;
+                  clearSavedDraft();
+                  setCompletionChoice("COMPLETED");
+                  resetFormForFreshCompleted();
+                }}
+                className="font-medium text-green-900 underline hover:text-green-700"
+              >
+                Clear draft
+              </button>
+            </div>
+          ) : null}
           
           {/* Status: Completed / Not Completed */}
           <div className="p-3 sm:p-4 border rounded-md bg-gray-50 space-y-3">
